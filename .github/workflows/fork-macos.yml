@@ -1,0 +1,38 @@
+# Fork only: builds an ad-hoc signed macOS app for Fernando's Mac, without
+# the sandbox, like the official DMG. Never sent upstream.
+name: Fork macOS build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+      - name: Build DMG (ad-hoc)
+        env:
+          BUILD_APPSTORE_PKG: '0'
+        run: |
+          chmod +x build-macos.sh
+          ./build-macos.sh
+      - name: Re-sign without sandbox and zip
+        run: |
+          set -euxo pipefail
+          dmg=$(ls Moonfin_macOS_v*.dmg | head -1)
+          hdiutil attach "$dmg" -mountpoint /tmp/mf -nobrowse -quiet
+          ditto /tmp/mf/Moonfin.app out/Moonfin.app
+          hdiutil detach /tmp/mf -quiet
+          codesign --force --deep --sign - \
+            --entitlements macos/Runner/DeveloperID.entitlements out/Moonfin.app
+          codesign -d --entitlements - out/Moonfin.app
+          plutil -p out/Moonfin.app/Contents/Info.plist | grep UsageDescription
+          ditto -c -k --keepParent out/Moonfin.app "Moonfin-fork-$(git rev-parse --short HEAD).zip"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: moonfin-mac-fork
+          path: Moonfin-fork-*.zip
