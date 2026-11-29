@@ -38,6 +38,7 @@ import 'nav_styles/nav_back_guard.dart';
 import 'nav_styles/nav_button_style.dart';
 import 'overlay_sheet.dart';
 import 'navigation_layout.dart';
+import 'pedidos/request_island.dart';
 import 'settings/settings_panel.dart';
 import '../screens/downloads/downloads_panel.dart';
 import '../screens/settings/settings_side_panel.dart';
@@ -1946,9 +1947,10 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         clockBehavior == ClockBehavior.inMenus;
     final isNeon = ThemeRegistry.active.id == ThemeRegistry.neonPulseId;
 
-    if (!showClock) return const SizedBox.shrink();
+    // Fork: the request island rides beside the clock, and alone without it.
+    if (!showClock) return const RequestIsland();
 
-    return ValueListenableBuilder<String>(
+    final clockText = ValueListenableBuilder<String>(
       valueListenable: _currentTime,
       builder: (context, time, _) {
         return Text(
@@ -1966,6 +1968,14 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
           ),
         );
       },
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const RequestIsland(),
+        const SizedBox(width: 14),
+        clockText,
+      ],
     );
   }
 
