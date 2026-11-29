@@ -26,8 +26,12 @@ new2 = """        var nals: [[UInt8]] = [[35 << 1, 1, 0x50], sei]
             }
             nals.append(slice)
         }"""
+old3 = """        func median(_ key: KeyPath<FrameUpscaler.StageTimes, Double>) -> Double {
+            let sorted = steps.map { $0[keyPath: key] }.sorted()"""
+new3 = """        func median(_ key: (FrameUpscaler.StageTimes) -> Double) -> Double {
+            let sorted = steps.map(key).sorted()"""
 for f in fs:
     s = open(f).read()
-    assert s.count(old) == 1 and s.count(old2) == 1, f
-    open(f, 'w').write(s.replace(old, new).replace(old2, new2))
+    assert s.count(old) == 1 and s.count(old2) == 1 and s.count(old3) == 1, f
+    open(f, 'w').write(s.replace(old, new).replace(old2, new2).replace(old3, new3))
     print('patched', f)
