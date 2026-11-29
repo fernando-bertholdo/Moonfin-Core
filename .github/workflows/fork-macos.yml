@@ -14,6 +14,14 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.9'
+      # Upstream builds with Xcode 27; AetherEngine does not type-check in
+      # time on 26.x. Pick the newest Xcode the hosted image has.
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version
       - name: Build DMG (ad-hoc)
         env:
           BUILD_APPSTORE_PKG: '0'
