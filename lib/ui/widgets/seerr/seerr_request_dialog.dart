@@ -105,6 +105,11 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
         isTv: widget.isTv,
       );
 
+  /// Fork only: with the homelab choosing versions, Seerr's server, profile
+  /// and folder are left to its defaults and kept out of sight. Other
+  /// Radarr servers there (such as the calendar's) are not for requests.
+  bool get _showAdvanced => widget.vm.canRequestAdvanced && !_devices.enabled;
+
   /// Whether the sheet is on its first step, picking which of Sonarr's series
   /// this is. Only a series TMDB has no TVDB id for starts there.
   late bool _matching = widget.isTv && widget.vm.needsSeriesMatch;
@@ -137,7 +142,7 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
       is4k: _is4k,
     );
     _applySavedPreferences(resetSelection: false);
-    if (widget.vm.canRequestAdvanced) {
+    if (_showAdvanced) {
       _advanced.load();
     }
     widget.vm.loadQuota();
@@ -294,9 +299,9 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
       is4k: _is4k,
       seasons: seasons,
       allSeasons: widget.isTv && _allSeasons,
-      profileId: _advanced.effectiveProfileId,
-      rootFolder: _advanced.effectiveRootFolderPath,
-      serverId: _advanced.effectiveServerId,
+      profileId: _showAdvanced ? _advanced.effectiveProfileId : null,
+      rootFolder: _showAdvanced ? _advanced.effectiveRootFolderPath : null,
+      serverId: _showAdvanced ? _advanced.effectiveServerId : null,
       tvdbId: _tvdbId,
     );
 
@@ -367,7 +372,7 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
         ),
       );
     }
-    if (widget.vm.canRequestAdvanced) {
+    if (_showAdvanced) {
       children.add(const Divider(color: Colors.white12));
       children.add(SeerrAdvancedRequestOptions(controller: _advanced));
     }
