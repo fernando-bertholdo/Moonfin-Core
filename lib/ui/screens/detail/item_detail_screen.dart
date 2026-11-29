@@ -6,6 +6,7 @@ import '../../widgets/bounded_network_image.dart';
 import '../../widgets/offline_aware_image.dart';
 import '../../widgets/anime_marker_badge.dart';
 import '../../widgets/pedidos/request_island.dart';
+import '../../../data/services/pedidos/request_progress.dart';
 import '../../widgets/poster_badges.dart';
 import '../../../data/repositories/anime_marker_repository.dart';
 import '../../widgets/identify_dialog.dart';
@@ -6348,8 +6349,24 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     _maybeTriggerAutoPlay();
   }
 
+  // Fork: follows this title's request so its button tracks each step.
+  RequestProgressWatcher? _requestWatcher;
+
+  void _watchRequest(int tmdbId) {
+    if (tmdbId <= 0 || widget.nouveauStyle) return;
+    if (_requestWatcher?.tmdbId == tmdbId) return;
+    _requestWatcher?.dispose();
+    _requestWatcher = RequestProgressWatcher(
+      tmdbId: tmdbId,
+      onChange: () {
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
   @override
   void dispose() {
+    _requestWatcher?.dispose();
     _downloadService?.removeListener(_onDownloadChanged);
     _recordingOwners?.removeListener(_onOwnersChanged);
     _userSub?.cancel();
@@ -7904,6 +7921,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     // reaches for that anchor still finds it. The request entry then leaves the
     // arranged row, since it is already leading it.
     final Widget? primaryAction;
+    Widget? progressAction;
     if (viewModel.isSeerrOnly) {
       // One slot covers both tracks, since the sheet it opens carries the
       // quality switch. It is built off the HD track, falling back to the 4K
@@ -7945,14 +7963,26 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
 
       final seerrPrimary =
           requestSlot(false) ?? requestSlot(true) ?? cancelSlot();
-      // Fork: once requested, the homelab's progress takes this slot.
+      primaryAction = seerrPrimary;
+      // Fork: once requested, the homelab's progress leads the row as a
+      // button like the others, opening the request's timeline.
       final tmdbForProgress = seerr?.state.tmdbId ?? 0;
-      primaryAction = tmdbForProgress > 0 && !widget.nouveauStyle
-          ? RequestProgressDock(
-              tmdbId: tmdbForProgress,
-              fallback: seerrPrimary,
-            )
-          : seerrPrimary;
+      _watchRequest(tmdbForProgress);
+      final progress = tmdbForProgress > 0 && !widget.nouveauStyle
+          ? requestProgress.forTmdb(tmdbForProgress)
+          : null;
+      if (progress != null) {
+        final ready = progress.stage == RequestStage.ready;
+        progressAction = _DetailActionButton(
+          label: ready
+              ? 'Pronto'
+              : 'Andamento · ${requestStepOf(progress) ?? requestStageShort(progress.stage)}',
+          iconBuilder: (size, color) =>
+              RequestProgressRing(request: progress, size: size + 6),
+          onPressed: () =>
+              showRequestTimeline(context, tmdbId: tmdbForProgress),
+        );
+      }
       byButton.removeWhere(
         (button, _) =>
             !button.availableInSeerrOnly || button == DetailButton.seerrRequest,
@@ -7977,6 +8007,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         : null;
 
     var allButtons = <Widget>[
+      ?progressAction,
       ?primaryAction,
       ?extrasButton,
       ?collectionsButton,
@@ -7988,6 +8019,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     // What each button is, in the same order, so its focus node and element
     // follow it when the buttons before it come and go.
     final allIds = <Object>[
+      if (progressAction != null) 'progress',
       if (primaryAction != null) 'primary',
       if (extrasButton != null) 'extras',
       if (collectionsButton != null) 'collections',

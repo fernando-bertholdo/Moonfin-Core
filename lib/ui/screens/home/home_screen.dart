@@ -5256,7 +5256,12 @@ class _ContentRowsState extends State<_ContentRows>
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           infoPlaceholderHeightBuilder,
-                          const RequestsOnTheWayRow(),
+                          RequestsOnTheWayRow(
+                            posterHeight: posterSize.portraitHeight *
+                                homeRowPlatformScale(desktopScale),
+                            labelInset: _kHomeRowLabelInset,
+                            headerTop: homeRowHeaderTop(_isHomeRowsStyleV2()),
+                          ),
                         ],
                       );
                     }

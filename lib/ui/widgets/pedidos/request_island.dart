@@ -1,16 +1,21 @@
-// Fork only. The "island" that follows requests through the homelab: a pill
-// by the clock, a row on Home and a panel in place of the request button on
-// a title's page, plus a floating alert at every step.
+// Fork only. Follows requests through the homelab in the app's own pieces: a
+// slot in the clock's capsule, a poster row on Home, a button and a status
+// chip on the title's page, and an alert that drops from the capsule at every
+// step.
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:get_it/get_it.dart';
+import 'package:moonfin_design/moonfin_design.dart';
 
+import '../../../data/repositories/seerr_repository.dart';
 import '../../../data/services/pedidos/request_progress.dart';
 import '../../navigation/app_router.dart';
 import '../../navigation/destinations.dart';
 import '../floating_notification.dart';
+import '../media_card.dart';
 
 RequestProgressService? _service;
 
@@ -25,90 +30,222 @@ RequestProgressService get requestProgress {
   return s;
 }
 
-const _kOk = Color(0xFF2FBF71);
-const _kOkText = Color(0xFF8FF0B8);
-const _kWait = Color(0xFFFFD77A);
-const _kBlue = Color(0xFF4C8DFF);
-const _kGlass = Color(0xCC161921);
+/// Where the clock's capsule sits, so alerts and the timeline hang from it.
+final requestIslandLink = LayerLink();
 
-const _stepNames = ['Pedido', 'Busca', 'Preparo', 'Biblioteca'];
+const _kOkText = Color(0xFFB9F5D0);
+
+/// One color per step, the same everywhere the step shows.
+Color requestStageColor(RequestStage s) => switch (s) {
+  RequestStage.requested => const Color(0xFF9AA3B2),
+  RequestStage.searching => const Color(0xFF4F8CFF),
+  RequestStage.preparing => const Color(0xFFF0A030),
+  RequestStage.arriving => const Color(0xFFA97CFF),
+  RequestStage.ready => const Color(0xFF34C759),
+  RequestStage.comingSoon => const Color(0xFF9AA3B2),
+  RequestStage.needsAttention => const Color(0xFFE5883A),
+};
+
+/// "3 de 4" while on its way, nothing once done or off the path.
+String? requestStepOf(RequestProgress r) {
+  final i = RequestStage.steps.indexOf(r.stage);
+  return i < 0 ? null : '${i + 1} de ${RequestStage.steps.length}';
+}
+
+/// The step in a word or two, for chips and cards.
+String requestStageShort(RequestStage s) => switch (s) {
+  RequestStage.requested => 'Pedido',
+  RequestStage.searching => 'Procurando',
+  RequestStage.preparing => 'Preparando',
+  RequestStage.arriving => 'Chegando',
+  RequestStage.ready => 'Pronto',
+  RequestStage.comingSoon => 'Em breve',
+  RequestStage.needsAttention => 'Precisa de atenção',
+};
+
+// ---------------------------------------------------------------------------
+// Poster and local title, from Seerr, once per title.
+
+class _Art {
+  final String? posterPath;
+  final String? title;
+  const _Art(this.posterPath, this.title);
+}
+
+final _art = <String, _Art>{};
+final _artLoading = <String>{};
+final _artVersion = ValueNotifier<int>(0);
+
+String _artKey(RequestProgress r) => '${r.isTv ? 'tv' : 'movie'}:${r.tmdbId}';
+
+_Art? _artFor(RequestProgress r) {
+  final key = _artKey(r);
+  final known = _art[key];
+  if (known != null) return known;
+  if (_artLoading.add(key)) unawaited(_loadArt(r, key));
+  return null;
+}
+
+Future<void> _loadArt(RequestProgress r, String key) async {
+  if (!GetIt.instance.isRegistered<SeerrRepository>()) return;
+  final repo = GetIt.instance<SeerrRepository>();
+  try {
+    if (r.isTv) {
+      final d = await repo.getTvDetails(r.tmdbId);
+      _art[key] = _Art(d.posterPath, d.name ?? d.title);
+    } else {
+      final d = await repo.getMovieDetails(r.tmdbId);
+      _art[key] = _Art(d.posterPath, d.title);
+    }
+  } catch (_) {
+    _art[key] = const _Art(null, null);
+  }
+  _artVersion.value++;
+}
+
+String requestTitle(RequestProgress r) {
+  final t = _artFor(r)?.title;
+  return t == null || t.isEmpty ? r.displayTitle : t;
+}
+
+String? requestPosterUrl(RequestProgress r, {int width = 342}) {
+  final p = _artFor(r)?.posterPath;
+  return p == null || p.isEmpty ? null : 'https://image.tmdb.org/t/p/w$width$p';
+}
+
+// ---------------------------------------------------------------------------
 
 void openRequest(RequestProgress r) {
   appRouter.push(
     Destinations.seerrMedia(
       '${r.tmdbId}',
       mediaType: r.isTv ? 'tv' : 'movie',
-      title: r.title.isEmpty ? null : r.title,
+      title: requestTitle(r),
     ),
   );
+}
+
+OverlayEntry? _alertEntry;
+Timer? _alertTimer;
+
+void _closeAlert() {
+  _alertTimer?.cancel();
+  _alertEntry?.remove();
+  _alertEntry = null;
 }
 
 void _alert(RequestProgressEvent e) {
   final context = appRouter.routerDelegate.navigatorKey.currentContext;
   if (context == null || !context.mounted) return;
   final r = e.request;
+  final title = requestTitle(r);
+  final ready = e.becameReady;
+  final String headline;
+  final String body;
   if (e.subtitleArrived) {
+    headline = 'Legenda em português pronta';
+    body = title;
+  } else if (ready) {
+    headline = '$title está pronto';
+    body = r.hasPortugueseSubtitle
+        ? 'Já dá para assistir, com legenda em português.'
+        : 'Já dá para assistir. A legenda em português chega em seguida.';
+  } else {
+    final step = requestStepOf(r);
+    headline = '$title: ${r.text.isEmpty ? 'pedido atualizado' : r.text.toLowerCase()}';
+    body = [
+      if (step != null) 'Etapa $step',
+      if (r.detail != null) r.detail!,
+    ].join(' · ');
+  }
+  final duration = Duration(seconds: ready ? 20 : 6);
+
+  // Away from the toolbar, as in the player, the app's own alert stands in.
+  if (requestIslandLink.leader == null) {
     FloatingNotification.show(
       context,
-      'Legenda em português pronta',
-      r.displayTitle,
+      headline,
+      body,
       () => openRequest(r),
-      icon: Icons.subtitles_outlined,
-      duration: const Duration(seconds: 4),
+      icon: ready ? Icons.check_circle_outline : Icons.downloading_outlined,
+      duration: duration,
+      actions: ready ? [('Assistir agora', () => openRequest(r))] : const [],
     );
     return;
   }
-  if (e.becameReady) {
-    FloatingNotification.show(
-      context,
-      '${r.displayTitle} está pronto',
-      'Já dá para assistir no Moonfin.',
-      () => openRequest(r),
-      icon: Icons.check_circle_outline,
-      duration: const Duration(seconds: 20),
-      actions: [('Assistir agora', () => openRequest(r))],
-    );
-    return;
-  }
-  FloatingNotification.show(
-    context,
-    r.text.isEmpty ? 'Pedido atualizado' : r.text,
-    '${r.displayTitle}${r.detail == null ? '' : ' · ${r.detail}'}',
-    () => openRequest(r),
-    icon: switch (r.stage) {
-      RequestStage.needsAttention => Icons.error_outline,
-      RequestStage.comingSoon => Icons.event_outlined,
-      _ => Icons.downloading_outlined,
-    },
-    duration: const Duration(seconds: 4),
+  final overlay = appRouter.routerDelegate.navigatorKey.currentState?.overlay;
+  if (overlay == null) return;
+  _closeAlert();
+  _alertEntry = OverlayEntry(
+    builder: (_) => _IslandAlert(
+      request: r,
+      headline: headline,
+      body: body,
+      ready: ready,
+      onClose: _closeAlert,
+    ),
   );
+  overlay.insert(_alertEntry!);
+  _alertTimer = Timer(duration, _closeAlert);
 }
 
-/// A ring that fills as the request moves, with a check when it is ready.
+// ---------------------------------------------------------------------------
+
+/// A ring that fills as the request moves, around the poster, with a check
+/// when it is ready.
 class RequestProgressRing extends StatelessWidget {
   final RequestProgress request;
   final double size;
+  final bool showPoster;
 
-  const RequestProgressRing({super.key, required this.request, this.size = 26});
+  const RequestProgressRing({
+    super.key,
+    required this.request,
+    this.size = 26,
+    this.showPoster = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final ready = request.stage == RequestStage.ready;
+    final color = requestStageColor(request.stage);
+    final poster = showPoster ? requestPosterUrl(request, width: 92) : null;
+    final stroke = math.max(2.5, size * .1);
     return SizedBox.square(
       dimension: size,
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: request.overall),
-        duration: const Duration(milliseconds: 600),
+        duration: const Duration(milliseconds: 700),
         curve: Curves.easeOutCubic,
         builder: (context, value, _) => CustomPaint(
-          painter: _RingPainter(
-            value,
-            ready ? _kOk : _kBlue,
-            attention: request.stage == RequestStage.needsAttention,
+          painter: _RingPainter(value, color, stroke),
+          child: Padding(
+            padding: EdgeInsets.all(stroke + 1.5),
+            child: ready
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(
+                      child: Icon(
+                        Icons.check_rounded,
+                        size: size * .5,
+                        color: Colors.white,
+                      ),
+                    ),
+                  )
+                : poster == null
+                ? null
+                : ClipOval(
+                    child: Image.network(
+                      poster,
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0, -.4),
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
           ),
-          child: ready
-              ? Icon(Icons.check, size: size * .55, color: _kOkText)
-              : null,
         ),
       ),
     );
@@ -118,15 +255,13 @@ class RequestProgressRing extends StatelessWidget {
 class _RingPainter extends CustomPainter {
   final double value;
   final Color color;
-  final bool attention;
+  final double stroke;
 
-  _RingPainter(this.value, this.color, {this.attention = false});
+  _RingPainter(this.value, this.color, this.stroke);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final stroke = size.width * .14;
-    final rect = Offset.zero & size;
-    final r = rect.deflate(stroke / 2);
+    final r = (Offset.zero & size).deflate(stroke / 2);
     canvas.drawArc(
       r,
       0,
@@ -135,7 +270,7 @@ class _RingPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
-        ..color = Colors.white.withValues(alpha: .18),
+        ..color = Colors.white.withValues(alpha: .22),
     );
     canvas.drawArc(
       r,
@@ -146,133 +281,17 @@ class _RingPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..strokeCap = StrokeCap.round
-        ..color = attention ? _kWait : color,
+        ..color = color,
     );
   }
 
   @override
   bool shouldRepaint(_RingPainter old) =>
-      old.value != value || old.color != color || old.attention != attention;
+      old.value != value || old.color != color || old.stroke != stroke;
 }
 
-/// The four step bar with names under each step.
-class RequestStepsBar extends StatelessWidget {
-  final RequestProgress request;
-
-  const RequestStepsBar({super.key, required this.request});
-
-  @override
-  Widget build(BuildContext context) {
-    final ready = request.stage == RequestStage.ready;
-    final current = RequestStage.steps.indexOf(request.stage);
-    return Row(
-      children: [
-        for (var i = 0; i < _stepNames.length; i++) ...[
-          if (i > 0) const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(
-                      end: ready || i < current
-                          ? 1
-                          : i == current
-                          ? (request.fraction ?? .45)
-                          : 0,
-                    ),
-                    duration: const Duration(milliseconds: 600),
-                    builder: (context, v, _) => LinearProgressIndicator(
-                      value: v,
-                      minHeight: 5,
-                      backgroundColor: Colors.white.withValues(alpha: .14),
-                      color: ready ? _kOk : _kBlue,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  _stepNames[i],
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: i == current ? Colors.white : Colors.white60,
-                    fontWeight: i == current
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _Glass extends StatelessWidget {
-  final Widget child;
-  final BorderRadius radius;
-  final EdgeInsets padding;
-  final bool ready;
-
-  const _Glass({
-    required this.child,
-    required this.radius,
-    this.padding = EdgeInsets.zero,
-    this.ready = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 400),
-          padding: padding,
-          decoration: BoxDecoration(
-            color: _kGlass,
-            borderRadius: radius,
-            border: Border.all(
-              color: ready
-                  ? _kOk.withValues(alpha: .75)
-                  : Colors.white.withValues(alpha: .10),
-              width: ready ? 1.6 : 1,
-            ),
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
-Widget _subtitleChip(RequestProgress r) {
-  final ok = r.hasPortugueseSubtitle;
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-    decoration: BoxDecoration(
-      color: (ok ? _kOk : const Color(0xFFF0B429)).withValues(alpha: .2),
-      borderRadius: BorderRadius.circular(99),
-    ),
-    child: Text(
-      ok ? '✓ Legenda PT-BR' : 'Legenda PT-BR chegando',
-      style: TextStyle(
-        fontSize: 11.5,
-        fontWeight: FontWeight.w600,
-        color: ok ? _kOkText : _kWait,
-      ),
-    ),
-  );
-}
-
-/// Rebuilds [builder] whenever the requests change, and starts polling.
+/// Rebuilds [builder] whenever the requests or their posters change, and
+/// starts polling.
 class _Listen extends StatefulWidget {
   final Widget Function(BuildContext, RequestProgressService) builder;
 
@@ -283,6 +302,8 @@ class _Listen extends StatefulWidget {
 }
 
 class _ListenState extends State<_Listen> {
+  late final Listenable _both = Listenable.merge([requestProgress, _artVersion]);
+
   @override
   void initState() {
     super.initState();
@@ -291,33 +312,96 @@ class _ListenState extends State<_Listen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: requestProgress,
+    listenable: _both,
     builder: (context, _) => widget.builder(context, requestProgress),
   );
 }
 
-/// The pill beside the clock. Nothing at all when no request is on its way.
-class RequestIsland extends StatelessWidget {
-  const RequestIsland({super.key});
+// ---------------------------------------------------------------------------
+// The clock's capsule.
+
+/// The request part of the clock's capsule: ring, title and step, then a thin
+/// divider before the clock. Takes no room when nothing is on its way.
+class RequestIslandSlot extends StatelessWidget {
+  /// Draws the divider that separates it from the clock.
+  final bool divider;
+
+  const RequestIslandSlot({super.key, this.divider = true});
 
   @override
   Widget build(BuildContext context) {
     return _Listen(
       builder: (context, s) {
         final list = s.visible;
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 450),
-          switchInCurve: Curves.easeOutBack,
-          transitionBuilder: (child, a) => FadeTransition(
-            opacity: a,
-            child: ScaleTransition(scale: a, child: child),
-          ),
-          child: list.isEmpty
-              ? const SizedBox.shrink(key: ValueKey('none'))
-              : _IslandPill(
-                  key: const ValueKey('pill'),
-                  lead: list.first,
-                  others: list.length - 1,
+        final lead = list.isEmpty ? null : list.first;
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.centerRight,
+          child: lead == null
+              ? const SizedBox(height: 1)
+              : MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => showRequestTimeline(context),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        RequestProgressRing(
+                          request: lead,
+                          size: 34,
+                          showPoster: true,
+                        ),
+                        const SizedBox(width: 10),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 200),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                list.length > 1
+                                    ? '${requestTitle(lead)} +${list.length - 1}'
+                                    : requestTitle(lead),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
+                              ),
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 300),
+                                child: Text(
+                                  _slotLine(lead),
+                                  key: ValueKey(_slotLine(lead)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: lead.stage == RequestStage.ready
+                                        ? _kOkText
+                                        : Colors.white70,
+                                    fontSize: 12,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (divider)
+                          Container(
+                            width: 1,
+                            height: 26,
+                            margin: const EdgeInsets.only(left: 14, right: 14),
+                            color: Colors.white.withValues(alpha: .18),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
         );
       },
@@ -325,149 +409,191 @@ class RequestIsland extends StatelessWidget {
   }
 }
 
-class _IslandPill extends StatelessWidget {
-  final RequestProgress lead;
-  final int others;
+String _slotLine(RequestProgress r) {
+  if (r.stage == RequestStage.ready) return 'Pronto · Assistir';
+  final step = requestStepOf(r);
+  final pct = r.fraction == null ? '' : ' · ${(r.fraction! * 100).round()}%';
+  final base = requestStageShort(r.stage);
+  return step == null ? r.text : '$base · $step$pct';
+}
 
-  const _IslandPill({super.key, required this.lead, required this.others});
+bool get hasVisibleRequests => requestProgress.visible.isNotEmpty;
+
+/// Glass that hangs from the capsule.
+class _HangingGlass extends StatelessWidget {
+  final Widget child;
+  final double width;
+
+  const _HangingGlass({required this.child, required this.width});
 
   @override
   Widget build(BuildContext context) {
-    final ready = lead.stage == RequestStage.ready;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => _showTimeline(context),
-        child: _Glass(
-          radius: BorderRadius.circular(22),
-          ready: ready,
-          padding: const EdgeInsets.fromLTRB(8, 6, 14, 6),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 260),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RequestProgressRing(request: lead),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        others > 0
-                            ? '${lead.displayTitle} +$others'
-                            : lead.displayTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 300),
-                        child: Text(
-                          _pillLine(lead),
-                          key: ValueKey(_pillLine(lead)),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+    const radius = BorderRadius.all(Radius.circular(18));
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: width,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .45),
+              blurRadius: 32,
+              offset: const Offset(0, 14),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xD61C1C20),
+                borderRadius: radius,
+                border: Border.all(color: Colors.white.withValues(alpha: .14)),
+              ),
+              child: child,
             ),
           ),
         ),
       ),
     );
   }
+}
 
-  void _showTimeline(BuildContext context) {
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Fechar',
-      barrierColor: Colors.black26,
-      transitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (context, _, _) => const _TimelineSheet(),
-      transitionBuilder: (context, a, _, child) => FadeTransition(
-        opacity: a,
-        child: SlideTransition(
-          position: Tween(
-            begin: const Offset(0, -.03),
-            end: Offset.zero,
-          ).animate(a),
-          child: child,
-        ),
-      ),
-    );
+class _IslandAlert extends StatefulWidget {
+  final RequestProgress request;
+  final String headline;
+  final String body;
+  final bool ready;
+  final VoidCallback onClose;
+
+  const _IslandAlert({
+    required this.request,
+    required this.headline,
+    required this.body,
+    required this.ready,
+    required this.onClose,
+  });
+
+  @override
+  State<_IslandAlert> createState() => _IslandAlertState();
+}
+
+class _IslandAlertState extends State<_IslandAlert>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 420),
+  )..forward();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
   }
-}
-
-String _pillLine(RequestProgress r) {
-  final pct = r.fraction == null ? '' : ' · ${(r.fraction! * 100).round()}%';
-  return '${r.text}$pct';
-}
-
-String _hhmm(DateTime? t) => t == null
-    ? ''
-    : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-
-class _TimelineSheet extends StatelessWidget {
-  const _TimelineSheet();
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top + 64;
-    return Align(
-      alignment: Alignment.topRight,
-      child: Padding(
-        padding: EdgeInsets.only(top: top, right: 24),
-        child: Material(
-          type: MaterialType.transparency,
-          child: SizedBox(
-            width: 380,
-            child: _Glass(
-              radius: BorderRadius.circular(16),
-              padding: const EdgeInsets.all(16),
-              child: _Listen(
-                builder: (context, s) {
-                  final list = s.visible;
-                  if (list.isEmpty) {
-                    return const Text(
-                      'Nenhum pedido a caminho.',
-                      style: TextStyle(color: Colors.white70),
-                    );
-                  }
-                  return ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height * .7,
+    final r = widget.request;
+    final poster = requestPosterUrl(r, width: 185);
+    final anim = CurvedAnimation(parent: _c, curve: Curves.easeOutBack);
+    return CompositedTransformFollower(
+      link: requestIslandLink,
+      showWhenUnlinked: false,
+      targetAnchor: Alignment.bottomRight,
+      followerAnchor: Alignment.topRight,
+      offset: const Offset(0, 10),
+      child: Align(
+        alignment: Alignment.topRight,
+        child: FadeTransition(
+          opacity: _c,
+          child: ScaleTransition(
+            scale: Tween(begin: .7, end: 1.0).animate(anim),
+            alignment: const Alignment(.7, -1),
+            child: _HangingGlass(
+              width: 340,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: SizedBox(
+                        width: 56,
+                        height: 84,
+                        child: poster == null
+                            ? ColoredBox(
+                                color: Colors.white10,
+                                child: Center(
+                                  child: RequestProgressRing(
+                                    request: r,
+                                    size: 30,
+                                  ),
+                                ),
+                              )
+                            : Image.network(poster, fit: BoxFit.cover),
+                      ),
                     ),
-                    child: SingleChildScrollView(
+                    const SizedBox(width: 12),
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (var i = 0; i < list.length; i++) ...[
-                            if (i > 0)
-                              Divider(
-                                height: 28,
-                                color: Colors.white.withValues(alpha: .1),
+                          Text(
+                            widget.headline,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          if (widget.body.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.body,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 12.5,
                               ),
-                            _TimelineEntry(request: list[i]),
+                            ),
                           ],
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              _Pill(
+                                label: widget.ready
+                                    ? 'Assistir agora'
+                                    : 'Ver andamento',
+                                icon: widget.ready
+                                    ? Icons.play_arrow_rounded
+                                    : null,
+                                solid: widget.ready,
+                                onTap: () {
+                                  widget.onClose();
+                                  if (widget.ready) {
+                                    openRequest(r);
+                                  } else {
+                                    final ctx = appRouter
+                                        .routerDelegate
+                                        .navigatorKey
+                                        .currentContext;
+                                    if (ctx != null) showRequestTimeline(ctx);
+                                  }
+                                },
+                              ),
+                              _Pill(label: 'Fechar', onTap: widget.onClose),
+                            ],
+                          ),
                         ],
                       ),
                     ),
-                  );
-                },
+                  ],
+                ),
               ),
             ),
           ),
@@ -476,6 +602,152 @@ class _TimelineSheet extends StatelessWidget {
     );
   }
 }
+
+class _Pill extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool solid;
+  final VoidCallback onTap;
+
+  const _Pill({
+    required this.label,
+    required this.onTap,
+    this.icon,
+    this.solid = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = solid ? Colors.black : Colors.white;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 30,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: solid ? Colors.white : Colors.white.withValues(alpha: .14),
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: fg),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Timeline, hanging from the capsule (or centered when it is not on screen).
+
+void showRequestTimeline(BuildContext context, {int? tmdbId}) {
+  _closeAlert();
+  final linked = requestIslandLink.leader != null;
+  showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Fechar',
+    barrierColor: Colors.black26,
+    transitionDuration: const Duration(milliseconds: 240),
+    pageBuilder: (context, _, _) {
+      final sheet = _HangingGlass(
+        width: 400,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: _TimelineList(tmdbId: tmdbId),
+        ),
+      );
+      if (!linked) return Center(child: sheet);
+      return Stack(
+        children: [
+          CompositedTransformFollower(
+            link: requestIslandLink,
+            showWhenUnlinked: false,
+            targetAnchor: Alignment.bottomRight,
+            followerAnchor: Alignment.topRight,
+            offset: const Offset(0, 10),
+            child: Align(alignment: Alignment.topRight, child: sheet),
+          ),
+        ],
+      );
+    },
+    transitionBuilder: (context, a, _, child) => FadeTransition(
+      opacity: a,
+      child: ScaleTransition(
+        scale: Tween(begin: .96, end: 1.0).animate(
+          CurvedAnimation(parent: a, curve: Curves.easeOutCubic),
+        ),
+        alignment: Alignment.topRight,
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _TimelineList extends StatelessWidget {
+  final int? tmdbId;
+
+  const _TimelineList({this.tmdbId});
+
+  @override
+  Widget build(BuildContext context) {
+    return _Listen(
+      builder: (context, s) {
+        var list = s.visible;
+        if (tmdbId != null) {
+          final one = s.forTmdb(tmdbId!);
+          list = one == null ? const [] : [one];
+        }
+        if (list.isEmpty) {
+          return const Text(
+            'Nenhum pedido a caminho.',
+            style: TextStyle(color: Colors.white70),
+          );
+        }
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .7,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < list.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 28,
+                      color: Colors.white.withValues(alpha: .1),
+                    ),
+                  _TimelineEntry(request: list[i]),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+String _hhmm(DateTime? t) => t == null
+    ? ''
+    : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
 class _TimelineEntry extends StatelessWidget {
   final RequestProgress request;
@@ -487,111 +759,98 @@ class _TimelineEntry extends StatelessWidget {
     final r = request;
     final ready = r.stage == RequestStage.ready;
     final current = RequestStage.steps.indexOf(r.stage);
-    const names = [
-      'Pedido recebido',
-      'Procurando a melhor versão',
-      'Preparando o arquivo',
-      'Chegando na biblioteca',
-    ];
-    Widget line(String name, RequestStage st, int i, {bool last = false}) {
-      final done = ready || (current >= 0 && i < current);
-      final cur = !ready && i == current;
-      final color = last && ready ? _kOk : _kBlue;
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 12,
-              height: 12,
-              margin: const EdgeInsets.only(top: 3, right: 10),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: done || (last && ready) ? color : Colors.transparent,
-                border: Border.all(
-                  color: done || cur || (last && ready)
-                      ? color
-                      : Colors.white30,
-                  width: 2,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Text(
-                name,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: done || cur || (last && ready)
-                      ? Colors.white
-                      : Colors.white54,
-                  fontWeight: cur ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
-            ),
-            Text(
-              _hhmm(r.times[st]),
-              style: const TextStyle(fontSize: 11.5, color: Colors.white54),
-            ),
-          ],
-        ),
-      );
-    }
-
+    final color = requestStageColor(r.stage);
+    const names = ['Pedido', 'Busca', 'Preparo', 'Biblioteca'];
+    final offPath =
+        r.stage == RequestStage.needsAttention ||
+        r.stage == RequestStage.comingSoon;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            RequestProgressRing(request: r, size: 34),
+            RequestProgressRing(request: r, size: 40, showPoster: true),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    r.displayTitle,
+                    requestTitle(r),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                     ),
                   ),
-                  if (r.detail != null)
-                    Text(
-                      r.detail!,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: Colors.white60,
-                      ),
+                  Text(
+                    r.text,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: ready || offPath ? color : Colors.white70,
+                      fontWeight: FontWeight.w600,
                     ),
+                  ),
                 ],
               ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        if (r.stage == RequestStage.needsAttention ||
-            r.stage == RequestStage.comingSoon)
-          Text(
-            r.text,
-            style: const TextStyle(color: _kWait, fontSize: 13),
-          )
-        else ...[
-          for (var i = 0; i < names.length; i++)
-            line(names[i], RequestStage.steps[i], i),
-          line('Pronto para assistir', RequestStage.ready, 4, last: true),
-        ],
-        if (ready) ...[
-          const SizedBox(height: 10),
+        const SizedBox(height: 14),
+        if (!offPath)
           Row(
             children: [
-              _PlayButton(request: r, onPressed: () {
-                Navigator.of(context).maybePop();
-                openRequest(r);
-              }),
+              for (var i = 0; i < names.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: _StepCell(
+                    name: names[i],
+                    time: ready || i < current
+                        ? _hhmm(r.times[RequestStage.steps[i]])
+                        : i == current
+                        ? 'agora'
+                        : '',
+                    fill: ready || i < current
+                        ? 1
+                        : i == current
+                        ? (r.fraction ?? .5)
+                        : 0,
+                    current: !ready && i == current,
+                    color: color,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        if (r.detail != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            r.detail!,
+            style: const TextStyle(fontSize: 12, color: Colors.white60),
+          ),
+        ],
+        if (ready) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _Pill(
+                label: 'Assistir',
+                icon: Icons.play_arrow_rounded,
+                solid: true,
+                onTap: () {
+                  Navigator.of(context).maybePop();
+                  openRequest(r);
+                },
+              ),
               const SizedBox(width: 10),
-              _subtitleChip(r),
+              Text(
+                r.hasPortugueseSubtitle
+                    ? 'Pronto às ${_hhmm(r.times[RequestStage.ready])}'
+                    : 'Legenda em português chegando',
+                style: const TextStyle(fontSize: 12, color: Colors.white60),
+              ),
             ],
           ),
         ],
@@ -600,179 +859,143 @@ class _TimelineEntry extends StatelessWidget {
   }
 }
 
-class _PlayButton extends StatelessWidget {
-  final RequestProgress request;
-  final VoidCallback onPressed;
+class _StepCell extends StatelessWidget {
+  final String name;
+  final String time;
+  final double fill;
+  final bool current;
+  final Color color;
 
-  const _PlayButton({required this.request, required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return FilledButton.icon(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        backgroundColor: Colors.white,
-        foregroundColor: Colors.black,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-      icon: const Icon(Icons.play_arrow_rounded),
-      label: const Text(
-        'Assistir',
-        style: TextStyle(fontWeight: FontWeight.w700),
-      ),
-    );
-  }
-}
-
-/// The card a request shows on Home and on its own page.
-class _RequestCard extends StatelessWidget {
-  final RequestProgress request;
-  final bool showTitle;
-
-  const _RequestCard({required this.request, this.showTitle = true});
+  const _StepCell({
+    required this.name,
+    required this.time,
+    required this.fill,
+    required this.current,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final r = request;
-    final ready = r.stage == RequestStage.ready;
-    return _Glass(
-      radius: BorderRadius.circular(16),
-      ready: ready,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              RequestProgressRing(request: r, size: 38),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (showTitle)
-                      Text(
-                        r.displayTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 300),
-                      child: Text(
-                        _pillLine(r),
-                        key: ValueKey(_pillLine(r)),
-                        style: TextStyle(
-                          color: showTitle ? Colors.white70 : Colors.white,
-                          fontSize: showTitle ? 12.5 : 15,
-                          fontWeight: showTitle
-                              ? FontWeight.w400
-                              : FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (r.detail != null && !ready)
-                      Text(
-                        r.detail!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white60,
-                          fontSize: 12,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+    final on = fill > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: fill),
+            duration: const Duration(milliseconds: 600),
+            builder: (context, v, _) => LinearProgressIndicator(
+              value: v,
+              minHeight: 4,
+              backgroundColor: Colors.white.withValues(alpha: .18),
+              color: color,
+            ),
           ),
-          const SizedBox(height: 12),
-          if (ready)
-            Row(
-              children: [
-                _PlayButton(request: r, onPressed: () => openRequest(r)),
-                const SizedBox(width: 10),
-                _subtitleChip(r),
-              ],
-            )
-          else if (r.stage == RequestStage.needsAttention ||
-              r.stage == RequestStage.comingSoon)
-            const SizedBox.shrink()
-          else
-            RequestStepsBar(request: r),
-        ],
-      ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            color: on ? Colors.white : Colors.white54,
+            fontWeight: current ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+        Text(
+          time,
+          style: const TextStyle(fontSize: 11, color: Colors.white54),
+        ),
+      ],
     );
   }
 }
 
-/// "A caminho" on Home: one card per request still on its way, or just
-/// finished. Takes no room when there is nothing to show.
-class RequestsOnTheWayRow extends StatelessWidget {
-  final double horizontalPadding;
+// ---------------------------------------------------------------------------
+// Home.
 
-  const RequestsOnTheWayRow({super.key, this.horizontalPadding = 32});
+/// "A caminho" on Home: one poster per request still on its way, or just
+/// finished, drawn with the same card the other rows use. Takes no room when
+/// there is nothing to show.
+class RequestsOnTheWayRow extends StatelessWidget {
+  final double posterHeight;
+  final double labelInset;
+  final double headerTop;
+
+  const RequestsOnTheWayRow({
+    super.key,
+    this.posterHeight = 150,
+    this.labelInset = 16,
+    this.headerTop = 16,
+  });
 
   @override
   Widget build(BuildContext context) {
     return _Listen(
       builder: (context, s) {
         final list = s.visible;
+        final width = posterHeight * 2 / 3;
+        final theme = Theme.of(context).textTheme;
         return AnimatedSize(
           duration: const Duration(milliseconds: 500),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: list.isEmpty
               ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    horizontalPadding,
-                    14,
-                    horizontalPadding,
-                    8,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'A caminho',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        labelInset,
+                        headerTop,
+                        8,
+                        8,
                       ),
-                      const SizedBox(height: 10),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final r in list)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 14),
-                                child: SizedBox(
-                                  width: 420,
-                                  child: MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    child: GestureDetector(
-                                      onTap: () => openRequest(r),
-                                      child: _RequestCard(request: r),
-                                    ),
-                                  ),
-                                ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'A caminho',
+                            style: theme.titleMedium?.copyWith(
+                              color: AppColorScheme.onSurface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Seus pedidos',
+                            style: theme.bodySmall?.copyWith(
+                              color: AppColorScheme.onSurface.withValues(
+                                alpha: .95,
                               ),
-                          ],
-                        ),
+                              fontWeight: FontWeight.w600,
+                              shadows: const [
+                                Shadow(blurRadius: 4, color: Colors.black54),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      clipBehavior: Clip.none,
+                      padding: EdgeInsets.fromLTRB(labelInset, 6, labelInset, 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final r in list)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 14),
+                              child: _RequestPoster(request: r, width: width),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
         );
       },
@@ -780,59 +1003,195 @@ class RequestsOnTheWayRow extends StatelessWidget {
   }
 }
 
-/// On a title's own page, the progress takes the request button's place.
-/// Shows [fallback] while the homelab knows nothing about this title, and
-/// keeps asking every few seconds while the page is open, so a request sent
-/// from here shows up quickly.
-class RequestProgressDock extends StatefulWidget {
-  final int tmdbId;
-  final Widget? fallback;
+class _RequestPoster extends StatelessWidget {
+  final RequestProgress request;
+  final double width;
 
-  const RequestProgressDock({super.key, required this.tmdbId, this.fallback});
+  const _RequestPoster({required this.request, required this.width});
 
   @override
-  State<RequestProgressDock> createState() => _RequestProgressDockState();
+  Widget build(BuildContext context) {
+    final r = request;
+    final ready = r.stage == RequestStage.ready;
+    final color = requestStageColor(r.stage);
+    final step = requestStepOf(r);
+    final ringSize = (width * .42).clamp(30.0, 56.0);
+    return MediaCard(
+      title: requestTitle(r),
+      subtitle: ready ? 'Pronto para assistir' : r.text,
+      imageUrl: requestPosterUrl(r),
+      width: width,
+      classicHomeLabel: true,
+      cardFocusExpansion: false,
+      overlayOccupiesTopLeft: true,
+      onTap: () => ready ? openRequest(r) : showRequestTimeline(context, tmdbId: r.tmdbId),
+      imageOverlays: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: .05),
+                    Colors.black.withValues(alpha: ready ? .25 : .55),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 6,
+          top: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Text(
+              ready ? 'PRONTO' : (step?.replaceAll(' de ', '/') ?? requestStageShort(r.stage).toUpperCase()),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w800,
+                letterSpacing: .3,
+              ),
+            ),
+          ),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Center(
+              child: RequestProgressRing(request: r, size: ringSize),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 6,
+          right: 6,
+          bottom: 6,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: r.overall),
+              duration: const Duration(milliseconds: 600),
+              builder: (context, v, _) => LinearProgressIndicator(
+                value: v,
+                minHeight: 4,
+                backgroundColor: Colors.white.withValues(alpha: .28),
+                color: color,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
-class _RequestProgressDockState extends State<RequestProgressDock> {
-  Timer? _timer;
+// ---------------------------------------------------------------------------
+// A title's own page.
+
+/// The Seerr status chip, showing the request's step while the homelab has
+/// one for this title, and [fallback] otherwise.
+class RequestStageChip extends StatelessWidget {
+  final int tmdbId;
+  final Widget fallback;
+
+  const RequestStageChip({
+    super.key,
+    required this.tmdbId,
+    required this.fallback,
+  });
 
   @override
-  void initState() {
-    super.initState();
+  Widget build(BuildContext context) {
+    if (tmdbId <= 0) return fallback;
+    return _Listen(
+      builder: (context, s) {
+        final r = s.forTmdb(tmdbId);
+        if (r == null) return fallback;
+        final color = requestStageColor(r.stage);
+        final step = requestStepOf(r);
+        final label = r.stage == RequestStage.ready
+            ? 'Pronto para assistir'
+            : step == null
+            ? requestStageShort(r.stage)
+            : '${requestStageShort(r.stage)} · $step';
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 400),
+          padding: const EdgeInsets.fromLTRB(6, 4, 10, 4),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .85),
+            border: Border.all(color: color),
+            borderRadius: AppRadius.circular(8),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 16,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: r.overall),
+                  duration: const Duration(milliseconds: 600),
+                  builder: (context, v, _) => CustomPaint(
+                    painter: _RingPainter(v, Colors.white, 2.4),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Keeps a title's page asking every few seconds while its request is on its
+/// way, so a request sent from there shows up quickly, and calls [onChange]
+/// when that title's request appears or moves.
+class RequestProgressWatcher {
+  final int tmdbId;
+  final VoidCallback onChange;
+  Timer? _timer;
+  String? _last;
+
+  RequestProgressWatcher({required this.tmdbId, required this.onChange}) {
+    requestProgress.addListener(_check);
+    _artVersion.addListener(_check);
     unawaited(requestProgress.refresh());
     _timer = Timer.periodic(const Duration(seconds: 10), (_) {
-      final r = requestProgress.forTmdb(widget.tmdbId);
+      final r = requestProgress.forTmdb(tmdbId);
       if (r == null || r.stage.isOpen) unawaited(requestProgress.refresh());
     });
   }
 
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
+  void _check() {
+    final r = requestProgress.forTmdb(tmdbId);
+    final key = r == null
+        ? null
+        : '${r.stage.wire}${r.fraction}${_artFor(r)?.title}';
+    if (key == _last) return;
+    _last = key;
+    onChange();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return _Listen(
-      builder: (context, s) {
-        final r = s.forTmdb(widget.tmdbId);
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 450),
-          child: r == null || !r.stage.isOpen
-              ? KeyedSubtree(
-                  key: const ValueKey('fallback'),
-                  child: widget.fallback ?? const SizedBox.shrink(),
-                )
-              : ConstrainedBox(
-                  key: const ValueKey('dock'),
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: _RequestCard(request: r, showTitle: false),
-                ),
-        );
-      },
-    );
+  void dispose() {
+    _timer?.cancel();
+    requestProgress.removeListener(_check);
+    _artVersion.removeListener(_check);
   }
 }
 
