@@ -49,11 +49,11 @@ def seerr_vivo():
     rows = []
     try:
         c = sqlite3.connect('file:%s?mode=ro' % SEERR_DB, uri=True, timeout=5)
-        q = ('select r.id, r.status, r.createdAt, m.tmdbId, m.mediaType, m.status, m.updatedAt '
+        q = ('select r.id, r.status, r.createdAt, m.tmdbId, m.mediaType, m.status, m.mediaAddedAt, m.updatedAt '
              'from media_request r join media m on m.id = r.mediaId')
-        for rid, rst, cri, tmdb, tipo, mst, upd in c.execute(q):
+        for rid, rst, cri, tmdb, tipo, mst, add, upd in c.execute(q):
             rows.append({'req_id': str(rid), 'req_status': rst, 'criado': _utc(cri), 'tmdb': str(tmdb),
-                         'tipo': tipo, 'media_status': mst, 'atualizado': _utc(upd)})
+                         'tipo': tipo, 'media_status': mst, 'atualizado': _utc(add) or _utc(upd)})
         c.close()
     except Exception:
         rows = _seerr['rows']
@@ -105,8 +105,9 @@ def pedidos(agora=None, usuario=None, todos=False):
     linhas = list(_rows())
     no_registro = {str(r.get('req_id')) for r in linhas}
     # pedido aprovado que o registro ainda nao viu (ele roda a cada 5 min): entra na hora, como "pedido".
+    # status do pedido no Seerr: 1 aguardando aprovacao, 2 aprovado, 3 recusado, 4 falhou, 5 concluido.
     for v in vivo.values():
-        if v['req_id'] in no_registro or v['req_status'] != 2 or not v['criado']: continue
+        if v['req_id'] in no_registro or v['req_status'] not in (2, 4, 5) or not v['criado']: continue
         linhas.append({'req_id': v['req_id'], 'tipo': 'show' if v['tipo'] == 'tv' else 'movie', 'tmdb': v['tmdb'],
                        'titulo': '', 'pedido': v['criado'].strftime('%Y-%m-%d %H:%M')})
     for r in linhas:
@@ -117,8 +118,9 @@ def pedidos(agora=None, usuario=None, todos=False):
         if v and v['media_status'] == 5 and e != 'pronto':
             e = 'pronto'
             r = dict(r, jellyfin=(v['atualizado'] or agora).strftime('%Y-%m-%d %H:%M'))
-        # recusado no Seerr: some da lista.
+        # recusado no Seerr: some da lista; falhou: precisa de atencao.
         if v and v['req_status'] == 3: continue
+        if v and v['req_status'] == 4 and e != 'pronto': e = 'atencao'
         quando = {
             'pedido': _t(r.get('pedido')),
             'busca': _t(r.get('indexed')) or _t(r.get('riven_pedido')),
