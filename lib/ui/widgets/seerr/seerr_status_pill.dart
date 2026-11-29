@@ -3,6 +3,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 
 import '../../../data/viewmodels/seerr_media_detail_view_model.dart';
 import '../../../l10n/app_localizations.dart';
+import '../pedidos/request_island.dart';
 import 'seerr_status_dot.dart';
 
 /// One quality track worth showing a status for, and the label that
@@ -82,11 +83,15 @@ class SeerrStatusPills extends StatelessWidget {
       if (tracks.isEmpty) return const SizedBox.shrink();
     }
     if (tracks.length == 1) {
-      return SeerrStatusPill(
+      final pill = SeerrStatusPill(
         track: tracks.first.$1,
         qualityLabel: tracks.first.$2,
         solid: solid,
       );
+      // Fork: an open request shows its homelab step instead.
+      final q = tracks.first.$1;
+      if (solid || q.isFullyAvailable || !q.hasAnyState) return pill;
+      return RequestStageChip(tmdbId: state.tmdbId, fallback: pill);
     }
     return Wrap(
       spacing: 8,

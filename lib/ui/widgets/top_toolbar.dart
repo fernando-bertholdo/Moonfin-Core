@@ -1947,8 +1947,40 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         clockBehavior == ClockBehavior.inMenus;
     final isNeon = ThemeRegistry.active.id == ThemeRegistry.neonPulseId;
 
-    // Fork: the request island rides beside the clock, and alone without it.
-    if (!showClock) return const RequestIsland();
+    // Fork: requests on their way share the clock's capsule, which matches
+    // the navbar pill. Without the clock, the capsule shows only while a
+    // request is on its way.
+    Widget capsule(Widget child) => LayoutBuilder(
+      builder: (context, c) => CompositedTransformTarget(
+        link: requestIslandLink,
+        child: SizedBox(
+          height: c.maxHeight.isFinite ? c.maxHeight : 56,
+          child: _wrapPill(
+            isNeon: isNeon,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [child],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!showClock) {
+      return ListenableBuilder(
+        listenable: requestProgress,
+        builder: (context, _) => hasVisibleRequests
+            ? capsule(
+                const Padding(
+                  padding: EdgeInsets.only(right: 6),
+                  child: RequestIslandSlot(divider: false),
+                ),
+              )
+            : const SizedBox.shrink(),
+      );
+    }
 
     final clockText = ValueListenableBuilder<String>(
       valueListenable: _currentTime,
@@ -1969,13 +2001,17 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         );
       },
     );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const RequestIsland(),
-        const SizedBox(width: 14),
-        clockText,
-      ],
+    return capsule(
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const RequestIslandSlot(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: clockText,
+          ),
+        ],
+      ),
     );
   }
 
