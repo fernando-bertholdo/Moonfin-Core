@@ -8,6 +8,7 @@ import '../../../util/focus/input_mode_tracker.dart';
 import '../bounded_network_image.dart';
 import '../focus/focusable_wrapper.dart';
 import 'seerr_advanced_request_options.dart';
+import 'seerr_device_versions_section.dart';
 import 'seerr_quota_row.dart';
 import 'seerr_request_action.dart';
 import 'seerr_status_dot.dart';
@@ -95,6 +96,15 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
   late final Set<int> _selectedSeasons = {?widget.season};
   late final SeerrAdvancedRequestController _advanced;
 
+  /// Fork only: the homelab's pick per device, asked for before the request
+  /// may leave.
+  late final SeerrDeviceVersionsController _devices =
+      SeerrDeviceVersionsController(
+        client: widget.vm.homelabVersionsClient(),
+        tmdbId: widget.vm.state.tmdbId,
+        isTv: widget.isTv,
+      );
+
   /// Whether the sheet is on its first step, picking which of Sonarr's series
   /// this is. Only a series TMDB has no TVDB id for starts there.
   late bool _matching = widget.isTv && widget.vm.needsSeriesMatch;
@@ -131,6 +141,8 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
       _advanced.load();
     }
     widget.vm.loadQuota();
+    _devices.addListener(_onVmChanged);
+    _devices.start();
     widget.vm.addListener(_onVmChanged);
     if (_matching) _loadMatches();
   }
@@ -199,6 +211,8 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
   void dispose() {
     widget.vm.removeListener(_onVmChanged);
     _advanced.dispose();
+    _devices.removeListener(_onVmChanged);
+    _devices.dispose();
     _matchFocus.dispose();
     _nextFocus.dispose();
     super.dispose();
@@ -230,15 +244,19 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
     return widget.isTv ? quota.tv : quota.movie;
   }
 
-  late final List<int> _seasonNumbers =
-      seerrSeasonNumbersOf(widget.seasons, widget.numberOfSeasons);
+  late final List<int> _seasonNumbers = seerrSeasonNumbersOf(
+    widget.seasons,
+    widget.numberOfSeasons,
+  );
 
   int get _seasonsNeeded {
     if (!widget.isTv) return 0;
     if (_allSeasons) {
       final total = _seasonNumbers.length;
-      return (total - _quality.unavailableOrRequestedSeasons.length)
-          .clamp(1, total);
+      return (total - _quality.unavailableOrRequestedSeasons.length).clamp(
+        1,
+        total,
+      );
     }
     return _selectedSeasons.length;
   }
@@ -254,8 +272,8 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
     return needed > remaining;
   }
 
-  void _submit() {
-    if (_submitting || _quotaBlocked) {
+  Future<void> _submit() async {
+    if (_submitting || _quotaBlocked || _devices.blocksSubmit) {
       return;
     }
 
@@ -265,7 +283,12 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
       if (seasons.isEmpty) return;
     }
 
-    _submitting = true;
+    setState(() => _submitting = true);
+
+    // The homelab learns which versions to keep before Seerr hears of the
+    // request, so the versions are waiting when the download lands.
+    await _devices.reserve();
+    if (!mounted) return;
 
     widget.vm.submitRequest(
       is4k: _is4k,
@@ -335,6 +358,15 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
       children.add(const Divider(color: Colors.white12));
       children.add(_buildSeasonSelector(autofocusAll: !showToggle));
     }
+    if (_devices.enabled) {
+      children.add(const Divider(color: Colors.white12));
+      children.add(
+        SeerrDeviceVersionsSection(
+          controller: _devices,
+          autofocus: !showToggle && !widget.isTv,
+        ),
+      );
+    }
     if (widget.vm.canRequestAdvanced) {
       children.add(const Divider(color: Colors.white12));
       children.add(SeerrAdvancedRequestOptions(controller: _advanced));
@@ -362,11 +394,15 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
           const SizedBox(width: 12),
           Expanded(
             child: SeerrDialogButton(
-              label: l10n.submitRequest,
+              label: _devices.nothingFound
+                  ? 'Pedir mesmo assim'
+                  : l10n.submitRequest,
               primary: true,
               primaryColor: const Color(0xFF6366F1),
-              busy: _submitting,
-              onPressed: _quotaBlocked || _submitting ? null : _submit,
+              busy: _submitting || _devices.isSearching,
+              onPressed: _quotaBlocked || _submitting || _devices.blocksSubmit
+                  ? null
+                  : _submit,
             ),
           ),
         ],

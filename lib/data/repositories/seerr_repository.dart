@@ -14,6 +14,7 @@ import '../services/seerr/seerr_discover_sliders.dart';
 import '../services/seerr/seerr_http_client.dart';
 import '../services/seerr/seerr_models.dart';
 import '../services/seerr/silo_seerr_http_client.dart';
+import '../services/versoes/homelab_versions_client.dart';
 
 class SeerrRepository {
   final PreferenceStore _store;
@@ -229,6 +230,19 @@ class SeerrRepository {
     final user = GetIt.instance<UserRepository>().currentUser;
     final token = user is PrivateUser ? user.plexToken : null;
     return token == null || token.isEmpty ? null : token;
+  }
+
+  /// Fork only: a client for the homelab versions API, which sits on the
+  /// media server's host. Null on Plex and Silo, which have no such service.
+  HomelabVersionsClient? homelabVersionsClient() {
+    if (_client.serverType == ServerType.plex) return null;
+    if (siloClientOf(_client) != null) return null;
+    final token = _client.accessToken;
+    if (token == null || token.isEmpty) return null;
+    return HomelabVersionsClient.forServer(
+      serverBaseUrl: _client.baseUrl,
+      token: token,
+    );
   }
 
   void _initClient(MoonfinProxyConfig proxyConfig) {

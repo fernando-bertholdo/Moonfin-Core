@@ -12,6 +12,7 @@ import '../services/seerr/arr_queue.dart';
 import '../services/seerr/seerr_api_models.dart';
 import '../services/seerr/seerr_download_progress.dart';
 import '../services/seerr/seerr_error.dart';
+import '../services/versoes/homelab_versions_client.dart';
 
 /// Reads one flag out of Seerr's public settings.
 ///
@@ -883,6 +884,11 @@ class SeerrMediaDetailViewModel extends ChangeNotifier {
       rethrow;
     }
   }
+
+  /// Fork only: the homelab versions API for this title's server, or null
+  /// when the server has none.
+  HomelabVersionsClient? homelabVersionsClient() =>
+      _repo.homelabVersionsClient();
 
   Future<void> submitRequest({
     bool is4k = false,

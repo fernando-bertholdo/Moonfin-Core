@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moonfin/data/repositories/seerr_repository.dart';
 import 'package:moonfin/data/services/seerr/seerr_api_models.dart';
+import 'package:moonfin/data/services/versoes/homelab_versions_client.dart';
 import 'package:moonfin/data/viewmodels/seerr_media_detail_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/seerr_preferences.dart';
@@ -50,6 +51,10 @@ class _FakeSeerr extends Fake implements SeerrRepository {
 
   @override
   Future<void> ensureInitialized({bool force = false}) async {}
+
+  /// No homelab versions API on this server, so the sheet is the stock one.
+  @override
+  HomelabVersionsClient? homelabVersionsClient() => null;
 
   @override
   Future<Map<String, dynamic>> getPublicSettings() async => const {};
