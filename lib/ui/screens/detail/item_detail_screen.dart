@@ -5,6 +5,7 @@ import '../../theme/focus_foreground.dart';
 import '../../widgets/bounded_network_image.dart';
 import '../../widgets/offline_aware_image.dart';
 import '../../widgets/anime_marker_badge.dart';
+import '../../widgets/pedidos/request_island.dart';
 import '../../widgets/poster_badges.dart';
 import '../../../data/repositories/anime_marker_repository.dart';
 import '../../widgets/identify_dialog.dart';
@@ -7942,7 +7943,16 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         return null;
       }
 
-      primaryAction = requestSlot(false) ?? requestSlot(true) ?? cancelSlot();
+      final seerrPrimary =
+          requestSlot(false) ?? requestSlot(true) ?? cancelSlot();
+      // Fork: once requested, the homelab's progress takes this slot.
+      final tmdbForProgress = seerr?.state.tmdbId ?? 0;
+      primaryAction = tmdbForProgress > 0 && !widget.nouveauStyle
+          ? RequestProgressDock(
+              tmdbId: tmdbForProgress,
+              fallback: seerrPrimary,
+            )
+          : seerrPrimary;
       byButton.removeWhere(
         (button, _) =>
             !button.availableInSeerrOnly || button == DetailButton.seerrRequest,
