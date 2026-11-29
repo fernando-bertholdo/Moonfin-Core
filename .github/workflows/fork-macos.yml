@@ -22,6 +22,15 @@ jobs:
           x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$x/Contents/Developer"
           xcodebuild -version
+      # Xcode 26 cannot type-check one AetherEngine expression in time
+      # (upstream builds with Xcode 27). Resolve packages, then split it up.
+      - name: Patch AetherEngine for Xcode 26
+        run: |
+          flutter pub get
+          flutter build macos --release --config-only
+          xcodebuild -resolvePackageDependencies -workspace macos/Runner.xcworkspace -scheme Runner
+          chmod -R u+w ~/Library/Developer/Xcode/DerivedData/*/SourcePackages/checkouts/AetherEngine
+          python3 .github/fork/patch_aether.py
       - name: Build DMG (ad-hoc)
         env:
           BUILD_APPSTORE_PKG: '0'
