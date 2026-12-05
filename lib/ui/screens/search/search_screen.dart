@@ -129,8 +129,11 @@ class _SearchScreenState extends State<SearchScreen>
       _searchRepository,
       getIt<MediaServerClient>(),
       scopedParentId: widget.scopedLibraryId,
-      multiServerRepository: widget.scopedLibraryId == null &&
-              _userPreferences.get(UserPreferences.enableMultiServerLibraries) &&
+      multiServerRepository:
+          widget.scopedLibraryId == null &&
+              _userPreferences.get(
+                UserPreferences.enableMultiServerLibraries,
+              ) &&
               !shouldUseOfflineCatalog()
           ? getIt<MultiServerRepository>()
           : null,
@@ -198,8 +201,7 @@ class _SearchScreenState extends State<SearchScreen>
     final keptTab = _selectedTab < _shownTabKeys.length
         ? tabKeys.indexOf(_shownTabKeys[_selectedTab])
         : -1;
-    final requestsArrived =
-        _hasSeerr && !_shownTabKeys.contains('seerr');
+    final requestsArrived = _hasSeerr && !_shownTabKeys.contains('seerr');
     _shownTabKeys = tabKeys;
     if (_tabCount > 0 && query != _tabSelectionQuery) {
       _tabSelectionQuery = query;
@@ -364,10 +366,11 @@ class _SearchScreenState extends State<SearchScreen>
     );
   }
 
-  // Seerr and Games are leading special tabs (when they have results), then the
-  // All tab, then the group tabs.
-  // Gated here rather than at the render, because _leadingTabCount and every
-  // tab index predicate are derived from this.
+  // All comes first, then the library groups, then Seerr ("to request") and
+  // Games when they have results, so the tabs read from what's on the server
+  // to what isn't.
+  // Gated here rather than at the render, because every tab index predicate
+  // is derived from this.
   bool get _hasSeerr =>
       _vm.seerrResults.isNotEmpty &&
       !GetIt.instance<UserPreferences>().get(UserPreferences.kidsModeEnabled);
@@ -383,34 +386,36 @@ class _SearchScreenState extends State<SearchScreen>
   int get _tabCount {
     final hasContent =
         _vm.results.isNotEmpty || _hasSeerr || _hasGames || _hasSmart;
-    return hasContent ? _leadingTabCount + 1 + _vm.results.length : 0;
+    return hasContent
+        ? 1 + _vm.results.length + (_hasSeerr ? 1 : 0) + (_hasGames ? 1 : 0)
+        : 0;
   }
 
   // Names the tabs in the order _buildResults labels them.
   List<String> get _tabKeys => _tabCount == 0
       ? const []
       : [
-          if (_hasSeerr) 'seerr',
-          if (_hasGames) 'games',
           'all',
           for (final group in _vm.results) group.itemTypes.first,
+          if (_hasSeerr) 'seerr',
+          if (_hasGames) 'games',
         ];
 
-  // How many special tabs sit before the All tab. This is also the All index.
-  int get _leadingTabCount => (_hasSeerr ? 1 : 0) + (_hasGames ? 1 : 0);
+  int get _seerrTabIndex => 1 + _vm.results.length;
 
-  bool _tabIsSeerr(int index) => _hasSeerr && index == 0;
+  bool _tabIsSeerr(int index) => _hasSeerr && index == _seerrTabIndex;
 
-  bool _tabIsGames(int index) => _hasGames && index == (_hasSeerr ? 1 : 0);
+  bool _tabIsGames(int index) =>
+      _hasGames && index == _seerrTabIndex + (_hasSeerr ? 1 : 0);
 
-  bool _tabIsAll(int index) => index == _leadingTabCount;
+  bool _tabIsAll(int index) => index == 0;
 
   /// The tab a new search lands on: All, or Requests when asked for.
   int get _defaultTab =>
-      widget.preferRequests && _hasSeerr ? 0 : _leadingTabCount;
+      widget.preferRequests && _hasSeerr ? _seerrTabIndex : 0;
 
   // The _vm.results index for a group tab, which follow the All tab.
-  int _groupIndex(int tab) => tab - _leadingTabCount - 1;
+  int _groupIndex(int tab) => tab - 1;
 
   void _selectTab(int index) {
     if (index == _selectedTab) return;
@@ -987,8 +992,7 @@ class _SearchScreenState extends State<SearchScreen>
           child: Column(
             children: [
               const SizedBox(height: 30),
-              if (topbar || !PlatformDetection.isTV)
-                const SizedBox(height: 50),
+              if (topbar || !PlatformDetection.isTV) const SizedBox(height: 50),
               Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -1114,10 +1118,7 @@ class _SearchScreenState extends State<SearchScreen>
         return const SizedBox.shrink();
       case SearchState.loading:
         if (_vm.results.isEmpty) {
-          return const SkeletonLibraryGrid(
-            aspectRatio: 2 / 3,
-            itemCount: 18,
-          );
+          return const SkeletonLibraryGrid(aspectRatio: 2 / 3, itemCount: 18);
         }
         return _buildResults();
       case SearchState.ready
@@ -1162,7 +1163,7 @@ class _SearchScreenState extends State<SearchScreen>
 
     final l10n = AppLocalizations.of(context);
     final seerrLabel = GetIt.instance<SeerrPreferences>().labelOrDefault(
-      l10n.seerr,
+      l10n.searchToRequest,
     );
     final totalCount =
         _vm.results.fold<int>(0, (s, g) => s + g.items.length) +
@@ -1171,11 +1172,11 @@ class _SearchScreenState extends State<SearchScreen>
         _vm.smartResults.items.length +
         _smartSeerr.length;
     final labels = <String>[
-      if (_hasSeerr) '$seerrLabel: ${_vm.seerrResults.length}',
-      if (_hasGames) '${l10n.games}: ${_vm.gameResults.length}',
       '${l10n.all}: $totalCount',
       for (final group in _vm.results)
         '${localizeSearchGroupTitle(group.title, l10n)}: ${group.items.length}',
+      if (_hasSeerr) '$seerrLabel: ${_vm.seerrResults.length}',
+      if (_hasGames) '${l10n.games}: ${_vm.gameResults.length}',
     ];
 
     final isMobile = PlatformDetection.useMobileUi;
@@ -1341,6 +1342,46 @@ class _SearchScreenState extends State<SearchScreen>
     return KeyEventResult.ignored;
   }
 
+  /// Library movies and shows first, then Seerr titles that aren't on the
+  /// server, so a title search shows the right title in one row whether or
+  /// not it's in the library. Empty unless both sides have something, since
+  /// otherwise it would only repeat a row below.
+  List<Object> _topResults() {
+    if (!_hasSeerr) return const [];
+    final library = <AggregatedItem>[];
+    for (final g in _vm.results) {
+      final type = g.itemTypes.first;
+      if (type == 'Movie' || type == 'Series') {
+        library.addAll(g.items.take(_topLibraryPerType));
+      }
+    }
+    if (library.isEmpty) return const [];
+    final onServer = {
+      for (final item in library)
+        if (item.tmdbId != null) item.tmdbId!,
+    };
+    final requestable = _vm.seerrResults
+        .where(
+          (s) =>
+              (s.mediaType == 'movie' || s.mediaType == 'tv') &&
+              !onServer.contains(s.id.toString()) &&
+              s.mediaInfo?.jellyfinMediaId == null,
+        )
+        .take(_topSeerrCount)
+        .toList();
+    if (requestable.isEmpty) return const [];
+    return [...library, ...requestable];
+  }
+
+  static const _topLibraryPerType = 5;
+  static const _topSeerrCount = 10;
+
+  /// A query of several words reads as a description ("90s mafia movie"),
+  /// where smart search leads. A short one is usually a title, where the
+  /// title matches lead and smart search follows the library rows.
+  bool get _queryLooksDescriptive =>
+      _vm.query.trim().split(RegExp(r'\s+')).length >= 4;
+
   Widget _buildAllRows(double horizontalPadding) {
     final prefs = _userPreferences;
     final focusColor = Color(prefs.get(UserPreferences.focusColor).colorValue);
@@ -1349,158 +1390,193 @@ class _SearchScreenState extends State<SearchScreen>
 
     final groups = _vm.results;
 
-    final hasSeerr = _vm.seerrResults.isNotEmpty;
+    final hasSeerr = _hasSeerr;
     final hasGames = _vm.gameResults.isNotEmpty;
     final smartItems = _vm.smartResults.items;
     final smartSeerr = _smartSeerr;
-    _allRowIds = [
+    final top = _topResults();
+    final smartFirst = _queryLooksDescriptive;
+    // With no library title to show, the request results are the best
+    // matches and go right after the top rows instead of below every group.
+    final seerrEarly =
+        hasSeerr &&
+        !groups.any((g) {
+          final t = g.itemTypes.first;
+          return t == 'Movie' || t == 'Series';
+        });
+    final smartIds = [
       if (smartItems.isNotEmpty) 'smart',
       if (smartSeerr.isNotEmpty) 'smart_seerr',
+    ];
+    _allRowIds = [
+      if (top.isNotEmpty) 'top',
+      if (smartFirst) ...smartIds,
+      if (seerrEarly) 'seerr',
       for (final g in groups) g.itemTypes.first,
-      if (hasSeerr) 'seerr',
+      if (hasSeerr && !seerrEarly) 'seerr',
+      if (!smartFirst) ...smartIds,
       if (hasGames) 'games',
     ];
-    // Smart search rows come first, then the library groups, then the Seerr
-    // and Games rows when present.
-    final rowLens = <int>[
-      if (smartItems.isNotEmpty) smartItems.length,
-      if (smartSeerr.isNotEmpty) smartSeerr.length,
-      for (final g in groups) g.items.length,
-      if (hasSeerr) _vm.seerrResults.length,
-      if (hasGames) _vm.gameResults.length,
-    ];
+    int lengthOf(String id) => switch (id) {
+      'top' => top.length,
+      'smart' => smartItems.length,
+      'smart_seerr' => smartSeerr.length,
+      'seerr' => _vm.seerrResults.length,
+      'games' => _vm.gameResults.length,
+      _ => groups.firstWhere((g) => g.itemTypes.first == id).items.length,
+    };
+    final rowLens = [for (final id in _allRowIds) lengthOf(id)];
 
-    final rows = <Widget>[];
-    if (smartItems.isNotEmpty) {
-      final row = rows.length;
-      // Types are mixed here, so each card keeps its own shape and the row
-      // fits the tallest.
-      final ratios = [
-        for (final item in smartItems) MediaCard.aspectRatioForType(item.type),
-      ];
-      double widthFor(double ar) => ar == 2 / 3 ? 108.0 : 150.0;
-      rows.add(
-        LibraryRow(
-          key: _allRowKey(row),
-          title: l10n.smartSearch,
-          rowHeight: ratios
-              .map((ar) => widthFor(ar) / ar + 56)
-              .reduce((a, b) => a > b ? a : b),
-          children: [
-            for (var c = 0; c < smartItems.length; c++)
-              _resultItemCard(
-                item: smartItems[c],
-                width: widthFor(ratios[c]),
-                ar: ratios[c],
-                focusColor: focusColor,
-                cardFocusExpansion: cardFocusExpansion,
-                focusNode: _allCardNode(row, c),
-                onNavKey: (node, event) =>
-                    _onAllCardKey(row, c, rowLens, event),
-              ),
-          ],
-        ),
-      );
+    Widget buildRow(int row, String id) {
+      switch (id) {
+        case 'top':
+          const cardWidth = 108.0;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: l10n.searchTopResults,
+            rowHeight: cardWidth / (2 / 3) + 56,
+            children: [
+              for (var c = 0; c < top.length; c++)
+                switch (top[c]) {
+                  final AggregatedItem item => _resultItemCard(
+                    item: item,
+                    width: cardWidth,
+                    ar: 2 / 3,
+                    focusColor: focusColor,
+                    cardFocusExpansion: cardFocusExpansion,
+                    focusNode: _allCardNode(row, c),
+                    onNavKey: (node, event) =>
+                        _onAllCardKey(row, c, rowLens, event),
+                  ),
+                  final SeerrDiscoverItem item => _seerrResultCard(
+                    item: item,
+                    width: cardWidth,
+                    focusColor: focusColor,
+                    cardFocusExpansion: cardFocusExpansion,
+                    focusNode: _allCardNode(row, c),
+                    onNavKey: (node, event) =>
+                        _onAllCardKey(row, c, rowLens, event),
+                  ),
+                  _ => const SizedBox.shrink(),
+                },
+            ],
+          );
+        case 'smart':
+          // Types are mixed here, so each card keeps its own shape and the row
+          // fits the tallest.
+          final ratios = [
+            for (final item in smartItems)
+              MediaCard.aspectRatioForType(item.type),
+          ];
+          double widthFor(double ar) => ar == 2 / 3 ? 108.0 : 150.0;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: l10n.smartSearch,
+            rowHeight: ratios
+                .map((ar) => widthFor(ar) / ar + 56)
+                .reduce((a, b) => a > b ? a : b),
+            children: [
+              for (var c = 0; c < smartItems.length; c++)
+                _resultItemCard(
+                  item: smartItems[c],
+                  width: widthFor(ratios[c]),
+                  ar: ratios[c],
+                  focusColor: focusColor,
+                  cardFocusExpansion: cardFocusExpansion,
+                  focusNode: _allCardNode(row, c),
+                  onNavKey: (node, event) =>
+                      _onAllCardKey(row, c, rowLens, event),
+                ),
+            ],
+          );
+        case 'smart_seerr':
+          const cardWidth = 108.0;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: l10n.smartSearchOnSeerr(
+              GetIt.instance<SeerrPreferences>().labelOrDefault(l10n.seerr),
+            ),
+            rowHeight: cardWidth / (2 / 3) + 56,
+            children: [
+              for (var c = 0; c < smartSeerr.length; c++)
+                _seerrResultCard(
+                  item: smartSeerr[c],
+                  width: cardWidth,
+                  focusColor: focusColor,
+                  cardFocusExpansion: cardFocusExpansion,
+                  focusNode: _allCardNode(row, c),
+                  onNavKey: (node, event) =>
+                      _onAllCardKey(row, c, rowLens, event),
+                ),
+            ],
+          );
+        case 'seerr':
+          const cardWidth = 108.0;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: GetIt.instance<SeerrPreferences>().labelOrDefault(
+              l10n.searchToRequest,
+            ),
+            rowHeight: cardWidth / (2 / 3) + 56,
+            children: [
+              for (var c = 0; c < _vm.seerrResults.length; c++)
+                _buildAllSeerrCard(
+                  row,
+                  c,
+                  cardWidth,
+                  rowLens,
+                  focusColor,
+                  cardFocusExpansion,
+                ),
+            ],
+          );
+        case 'games':
+          const cardWidth = 108.0;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: l10n.games,
+            rowHeight: cardWidth / (2 / 3) + 56,
+            children: [
+              for (var c = 0; c < _vm.gameResults.length; c++)
+                _buildAllGameCard(
+                  row,
+                  c,
+                  cardWidth,
+                  rowLens,
+                  focusColor,
+                  cardFocusExpansion,
+                ),
+            ],
+          );
+        default:
+          final g = groups.indexWhere((g) => g.itemTypes.first == id);
+          final group = groups[g];
+          final ar = MediaCard.aspectRatioForType(group.items.first.type);
+          final cardWidth = (ar == 2 / 3) ? 108.0 : 150.0;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: localizeSearchGroupTitle(group.title, l10n),
+            rowHeight: cardWidth / ar + 56,
+            children: [
+              for (var c = 0; c < group.items.length; c++)
+                _buildAllItemCard(
+                  row,
+                  g,
+                  c,
+                  cardWidth,
+                  ar,
+                  rowLens,
+                  focusColor,
+                  cardFocusExpansion,
+                ),
+            ],
+          );
+      }
     }
-    if (smartSeerr.isNotEmpty) {
-      final row = rows.length;
-      const cardWidth = 108.0;
-      rows.add(
-        LibraryRow(
-          key: _allRowKey(row),
-          title: l10n.smartSearchOnSeerr(
-            GetIt.instance<SeerrPreferences>().labelOrDefault(l10n.seerr),
-          ),
-          rowHeight: cardWidth / (2 / 3) + 56,
-          children: [
-            for (var c = 0; c < smartSeerr.length; c++)
-              _seerrResultCard(
-                item: smartSeerr[c],
-                width: cardWidth,
-                focusColor: focusColor,
-                cardFocusExpansion: cardFocusExpansion,
-                focusNode: _allCardNode(row, c),
-                onNavKey: (node, event) =>
-                    _onAllCardKey(row, c, rowLens, event),
-              ),
-          ],
-        ),
-      );
-    }
-    final groupRowOffset = rows.length;
-    for (var g = 0; g < groups.length; g++) {
-      final group = groups[g];
-      final r = groupRowOffset + g;
-      final ar = MediaCard.aspectRatioForType(group.items.first.type);
-      final cardWidth = (ar == 2/3) ? 108.0 : 150.0;
-      rows.add(
-        LibraryRow(
-          key: _allRowKey(r),
-          title: localizeSearchGroupTitle(group.title, l10n),
-          rowHeight: cardWidth / ar + 56,
-          children: [
-            for (var c = 0; c < group.items.length; c++)
-              _buildAllItemCard(
-                r,
-                g,
-                c,
-                cardWidth,
-                ar,
-                rowLens,
-                focusColor,
-                cardFocusExpansion,
-              ),
-          ],
-        ),
-      );
-    }
-    if (hasSeerr) {
-      final seerrRow = rows.length;
-      final cardWidth = 108.0;
-      final seerrLabel = GetIt.instance<SeerrPreferences>().labelOrDefault(
-        l10n.seerr,
-      );
-      rows.add(
-        LibraryRow(
-          key: _allRowKey(seerrRow),
-          title: seerrLabel,
-          rowHeight: cardWidth / (2 / 3) + 56,
-          children: [
-            for (var c = 0; c < _vm.seerrResults.length; c++)
-              _buildAllSeerrCard(
-                seerrRow,
-                c,
-                cardWidth,
-                rowLens,
-                focusColor,
-                cardFocusExpansion,
-              ),
-          ],
-        ),
-      );
-    }
-    if (hasGames) {
-      final gamesRow = rows.length;
-      final cardWidth = 108.0;
-      rows.add(
-        LibraryRow(
-          key: _allRowKey(gamesRow),
-          title: l10n.games,
-          rowHeight: cardWidth / (2 / 3) + 56,
-          children: [
-            for (var c = 0; c < _vm.gameResults.length; c++)
-              _buildAllGameCard(
-                gamesRow,
-                c,
-                cardWidth,
-                rowLens,
-                focusColor,
-                cardFocusExpansion,
-              ),
-          ],
-        ),
-      );
-    }
+
+    final rows = [
+      for (var r = 0; r < _allRowIds.length; r++) buildRow(r, _allRowIds[r]),
+    ];
 
     return BottomNavPadded(
       fallback: 32,
@@ -1693,8 +1769,9 @@ class _SearchScreenState extends State<SearchScreen>
       onKeyEvent: onNavKey,
       onTap: () => switch (item.mediaType) {
         'person' => context.push(Destinations.seerrPerson(item.id.toString())),
-        'collection' =>
-          context.push(Destinations.seerrCollection(item.id.toString())),
+        'collection' => context.push(
+          Destinations.seerrCollection(item.id.toString()),
+        ),
         _ => context.push(
           Destinations.seerrMedia(
             item.id.toString(),
@@ -1723,7 +1800,7 @@ class _SearchScreenState extends State<SearchScreen>
     return LayoutBuilder(
       builder: (context, constraints) {
         const spacing = 12.0;
-        final targetWidth = (imageAspect == 2/3) ? 108.0 : 150.0;
+        final targetWidth = (imageAspect == 2 / 3) ? 108.0 : 150.0;
         final available = constraints.maxWidth - horizontalPadding * 2;
         final columns = ((available + spacing) / (targetWidth + spacing))
             .floor()
@@ -1849,9 +1926,8 @@ class _SearchScreenState extends State<SearchScreen>
       cardFocusExpansion: cardFocusExpansion,
       focusNode: focusNode,
       onKeyEvent: onNavKey,
-      onTap: () => context.push(
-        Destinations.gameDetailOf(result.libraryId, game.id),
-      ),
+      onTap: () =>
+          context.push(Destinations.gameDetailOf(result.libraryId, game.id)),
     );
   }
 

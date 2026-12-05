@@ -13942,5 +13942,7 @@
     "siloSectionTopRatedTv": "Séries com melhor classificação",
     "@siloSectionTopRatedTv": {
         "description": "Title of a row a Silo server offers for Home"
-    }
+    },
+  "searchTopResults": "Melhores resultados",
+  "searchToRequest": "Para pedir"
 }

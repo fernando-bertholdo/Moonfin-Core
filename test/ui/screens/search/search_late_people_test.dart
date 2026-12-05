@@ -73,6 +73,10 @@ class _FakePluginSyncService extends ChangeNotifier
 }
 
 class _FakeSeerrRepository extends Fake implements SeerrRepository {
+  _FakeSeerrRepository([this.results = const []]);
+
+  final List<SeerrDiscoverItem> results;
+
   @override
   Future<void> ensureInitialized({bool force = false}) async {}
 
@@ -88,7 +92,7 @@ class _FakeSeerrRepository extends Fake implements SeerrRepository {
     String? mediaType,
     int limit = 20,
     int offset = 0,
-  }) async => const SeerrDiscoverPage();
+  }) async => SeerrDiscoverPage(results: results);
 }
 
 class _FakeSessionRepository extends Fake implements SessionRepository {
@@ -252,7 +256,65 @@ void main() {
     );
   });
 
-  testWidgets('smart search rows sit above the results and take D-pad focus', (
+  testWidgets(
+    'smart search rows lead a descriptive query and take D-pad focus',
+    (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      GetIt.instance.registerSingletonAsync<SeerrRepository>(
+        () async => _FakeSeerrRepository(),
+      );
+      pluginSync.smartAnswer = {
+        'Ready': true,
+        'Items': [
+          {'Id': 's1', 'Name': 'Smart One', 'Type': 'Movie'},
+        ],
+        'Seerr': [
+          {'id': 7, 'mediaType': 'movie', 'title': 'Seerr Smart'},
+        ],
+      };
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SearchScreen(initialQuery: 'one two three four'),
+        ),
+      );
+      // The TV field's cursor keeps blinking, so this never settles.
+      Future<void> settle() => tester.pump(const Duration(seconds: 1));
+      for (var i = 0; i < 3; i++) {
+        await settle();
+      }
+
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      expect(top('Smart Search'), lessThan(top('Smart Search on Seerr')));
+      expect(top('Smart Search on Seerr'), lessThan(top('Movies')));
+
+      FocusNode cardNode(String title) =>
+          Focus.of(tester.element(find.text(title).first));
+      cardNode('Smart One').requestFocus();
+      await settle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle();
+      expect(FocusManager.instance.primaryFocus, cardNode('Seerr Smart'));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle();
+      expect(FocusManager.instance.primaryFocus, cardNode('Movie One'));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await settle();
+      expect(FocusManager.instance.primaryFocus, cardNode('Seerr Smart'));
+
+      itemsApi.people!.complete({'Items': []});
+      await settle();
+    },
+  );
+
+  testWidgets('a short query keeps the library rows above smart search', (
     tester,
   ) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
@@ -285,25 +347,48 @@ void main() {
     }
 
     double top(String text) => tester.getTopLeft(find.text(text)).dy;
-    expect(top('Smart Search'), lessThan(top('Smart Search on Seerr')));
-    expect(top('Smart Search on Seerr'), lessThan(top('Movies')));
+    expect(top('Movies'), lessThan(top('Smart Search')));
 
-    FocusNode cardNode(String title) =>
-        Focus.of(tester.element(find.text(title).first));
-    cardNode('Smart One').requestFocus();
+    itemsApi.people!.complete({'Items': []});
     await settle();
+  });
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await settle();
-    expect(FocusManager.instance.primaryFocus, cardNode('Seerr Smart'));
+  testWidgets('top results mix library titles with ones to request', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    GetIt.instance.registerSingletonAsync<SeerrRepository>(
+      () async => _FakeSeerrRepository([
+        SeerrDiscoverItem.fromJson(const {
+          'id': 9,
+          'mediaType': 'movie',
+          'title': 'Requestable One',
+        }),
+      ]),
+    );
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SearchScreen(initialQuery: 'one'),
+      ),
+    );
+    Future<void> settle() => tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      await settle();
+    }
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-    await settle();
-    expect(FocusManager.instance.primaryFocus, cardNode('Movie One'));
-
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    await settle();
-    expect(FocusManager.instance.primaryFocus, cardNode('Seerr Smart'));
+    double top(String text) => tester.getTopLeft(find.text(text).first).dy;
+    expect(top('Top results'), lessThan(top('Movies')));
+    // The library title shows in the top row and again in its own row.
+    expect(find.text('Movie One'), findsNWidgets(2));
+    // The title to request joins the top row, above the library rows; its
+    // own row sits below them, out of view here.
+    expect(top('Requestable One'), lessThan(top('Movies')));
+    expect(find.text('To request: 1'), findsOneWidget);
 
     itemsApi.people!.complete({'Items': []});
     await settle();
