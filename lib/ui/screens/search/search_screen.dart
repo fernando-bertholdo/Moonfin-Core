@@ -129,8 +129,11 @@ class _SearchScreenState extends State<SearchScreen>
       _searchRepository,
       getIt<MediaServerClient>(),
       scopedParentId: widget.scopedLibraryId,
-      multiServerRepository: widget.scopedLibraryId == null &&
-              _userPreferences.get(UserPreferences.enableMultiServerLibraries) &&
+      multiServerRepository:
+          widget.scopedLibraryId == null &&
+              _userPreferences.get(
+                UserPreferences.enableMultiServerLibraries,
+              ) &&
               !shouldUseOfflineCatalog()
           ? getIt<MultiServerRepository>()
           : null,
@@ -198,8 +201,7 @@ class _SearchScreenState extends State<SearchScreen>
     final keptTab = _selectedTab < _shownTabKeys.length
         ? tabKeys.indexOf(_shownTabKeys[_selectedTab])
         : -1;
-    final requestsArrived =
-        _hasSeerr && !_shownTabKeys.contains('seerr');
+    final requestsArrived = _hasSeerr && !_shownTabKeys.contains('seerr');
     _shownTabKeys = tabKeys;
     if (_tabCount > 0 && query != _tabSelectionQuery) {
       _tabSelectionQuery = query;
@@ -990,8 +992,7 @@ class _SearchScreenState extends State<SearchScreen>
           child: Column(
             children: [
               const SizedBox(height: 30),
-              if (topbar || !PlatformDetection.isTV)
-                const SizedBox(height: 50),
+              if (topbar || !PlatformDetection.isTV) const SizedBox(height: 50),
               Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -1117,10 +1118,7 @@ class _SearchScreenState extends State<SearchScreen>
         return const SizedBox.shrink();
       case SearchState.loading:
         if (_vm.results.isEmpty) {
-          return const SkeletonLibraryGrid(
-            aspectRatio: 2 / 3,
-            itemCount: 18,
-          );
+          return const SkeletonLibraryGrid(aspectRatio: 2 / 3, itemCount: 18);
         }
         return _buildResults();
       case SearchState.ready
@@ -1400,7 +1398,8 @@ class _SearchScreenState extends State<SearchScreen>
     final smartFirst = _queryLooksDescriptive;
     // With no library title to show, the request results are the best
     // matches and go right after the top rows instead of below every group.
-    final seerrEarly = hasSeerr &&
+    final seerrEarly =
+        hasSeerr &&
         !groups.any((g) {
           final t = g.itemTypes.first;
           return t == 'Movie' || t == 'Series';
@@ -1770,8 +1769,9 @@ class _SearchScreenState extends State<SearchScreen>
       onKeyEvent: onNavKey,
       onTap: () => switch (item.mediaType) {
         'person' => context.push(Destinations.seerrPerson(item.id.toString())),
-        'collection' =>
-          context.push(Destinations.seerrCollection(item.id.toString())),
+        'collection' => context.push(
+          Destinations.seerrCollection(item.id.toString()),
+        ),
         _ => context.push(
           Destinations.seerrMedia(
             item.id.toString(),
@@ -1800,7 +1800,7 @@ class _SearchScreenState extends State<SearchScreen>
     return LayoutBuilder(
       builder: (context, constraints) {
         const spacing = 12.0;
-        final targetWidth = (imageAspect == 2/3) ? 108.0 : 150.0;
+        final targetWidth = (imageAspect == 2 / 3) ? 108.0 : 150.0;
         final available = constraints.maxWidth - horizontalPadding * 2;
         final columns = ((available + spacing) / (targetWidth + spacing))
             .floor()
@@ -1926,9 +1926,8 @@ class _SearchScreenState extends State<SearchScreen>
       cardFocusExpansion: cardFocusExpansion,
       focusNode: focusNode,
       onKeyEvent: onNavKey,
-      onTap: () => context.push(
-        Destinations.gameDetailOf(result.libraryId, game.id),
-      ),
+      onTap: () =>
+          context.push(Destinations.gameDetailOf(result.libraryId, game.id)),
     );
   }
 
