@@ -74,6 +74,7 @@ class _Art {
 
 final _art = <String, _Art>{};
 final _artLoading = <String>{};
+final _artRetryAt = <String, DateTime>{};
 final _artVersion = ValueNotifier<int>(0);
 
 String _artKey(RequestProgress r) => '${r.isTv ? 'tv' : 'movie'}:${r.tmdbId}';
@@ -82,14 +83,21 @@ _Art? _artFor(RequestProgress r) {
   final key = _artKey(r);
   final known = _art[key];
   if (known != null) return known;
+  final retryAt = _artRetryAt[key];
+  if (retryAt != null && DateTime.now().isBefore(retryAt)) return null;
   if (_artLoading.add(key)) unawaited(_loadArt(r, key));
   return null;
 }
 
+/// Poster and title come from Seerr. At startup the island can ask before
+/// Seerr is registered or signed in, so a miss is retried later instead of
+/// being remembered as "no art".
 Future<void> _loadArt(RequestProgress r, String key) async {
-  if (!GetIt.instance.isRegistered<SeerrRepository>()) return;
-  final repo = GetIt.instance<SeerrRepository>();
   try {
+    if (!GetIt.instance.isRegistered<SeerrRepository>()) {
+      throw StateError('Seerr not ready');
+    }
+    final repo = GetIt.instance<SeerrRepository>();
     if (r.isTv) {
       final d = await repo.getTvDetails(r.tmdbId);
       _art[key] = _Art(d.posterPath, d.name ?? d.title);
@@ -97,10 +105,14 @@ Future<void> _loadArt(RequestProgress r, String key) async {
       final d = await repo.getMovieDetails(r.tmdbId);
       _art[key] = _Art(d.posterPath, d.title);
     }
+    _artRetryAt.remove(key);
+    _artVersion.value++;
   } catch (_) {
-    _art[key] = const _Art(null, null);
+    _artRetryAt[key] = DateTime.now().add(const Duration(seconds: 15));
+    Timer(const Duration(seconds: 16), () => _artVersion.value++);
+  } finally {
+    _artLoading.remove(key);
   }
-  _artVersion.value++;
 }
 
 String requestTitle(RequestProgress r) {
