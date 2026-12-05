@@ -9444,5 +9444,7 @@
     "sidebarStyleClassic": "Clássico",
     "@sidebarStyleClassic": {
         "description": "Sidebar style: the standard rail that grows into a labeled list"
-    }
+    },
+  "searchTopResults": "Melhores resultados",
+  "searchToRequest": "Para pedir"
 }

@@ -18707,5 +18707,9 @@
   "sharedChangeForEveryone": "Change for Everyone",
   "@sharedChangeForEveryone": {
     "description": "Button: change a shared series recording for all users"
-  }
+  },
+  "searchTopResults": "Top results",
+  "@searchTopResults": {"description": "Title of the first row on the search screen's All tab, mixing the library movies and shows that match with titles that can be requested"},
+  "searchToRequest": "To request",
+  "@searchToRequest": {"description": "Default name of the search tab and row with titles that are not on the server and can be requested (through Seerr)"}
 }

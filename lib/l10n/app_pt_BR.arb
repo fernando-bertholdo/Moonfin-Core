@@ -14941,5 +14941,7 @@
     "siloSectionTopRatedTv": "TV mais bem avaliada",
     "@siloSectionTopRatedTv": {
         "description": "Title of a row a Silo server offers for Home"
-    }
+    },
+  "searchTopResults": "Melhores resultados",
+  "searchToRequest": "Para pedir"
 }

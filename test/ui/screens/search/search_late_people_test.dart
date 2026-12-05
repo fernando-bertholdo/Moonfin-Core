@@ -73,6 +73,10 @@ class _FakePluginSyncService extends ChangeNotifier
 }
 
 class _FakeSeerrRepository extends Fake implements SeerrRepository {
+  _FakeSeerrRepository([this.results = const []]);
+
+  final List<SeerrDiscoverItem> results;
+
   @override
   Future<void> ensureInitialized({bool force = false}) async {}
 
@@ -88,7 +92,7 @@ class _FakeSeerrRepository extends Fake implements SeerrRepository {
     String? mediaType,
     int limit = 20,
     int offset = 0,
-  }) async => const SeerrDiscoverPage();
+  }) async => SeerrDiscoverPage(results: results);
 }
 
 class _FakeSessionRepository extends Fake implements SessionRepository {
@@ -252,7 +256,7 @@ void main() {
     );
   });
 
-  testWidgets('smart search rows sit above the results and take D-pad focus', (
+  testWidgets('smart search rows lead a descriptive query and take D-pad focus', (
     tester,
   ) async {
     PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
@@ -275,7 +279,7 @@ void main() {
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const SearchScreen(initialQuery: 'one two'),
+        home: const SearchScreen(initialQuery: 'one two three four'),
       ),
     );
     // The TV field's cursor keeps blinking, so this never settles.
@@ -309,8 +313,88 @@ void main() {
     await settle();
   });
 
+  testWidgets('a short query keeps the library rows above smart search', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    GetIt.instance.registerSingletonAsync<SeerrRepository>(
+      () async => _FakeSeerrRepository(),
+    );
+    pluginSync.smartAnswer = {
+      'Ready': true,
+      'Items': [
+        {'Id': 's1', 'Name': 'Smart One', 'Type': 'Movie'},
+      ],
+      'Seerr': [
+        {'id': 7, 'mediaType': 'movie', 'title': 'Seerr Smart'},
+      ],
+    };
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SearchScreen(initialQuery: 'one two'),
+      ),
+    );
+    // The TV field's cursor keeps blinking, so this never settles.
+    Future<void> settle() => tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      await settle();
+    }
+
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Movies'), lessThan(top('Smart Search')));
+    expect(top('Smart Search'), lessThan(top('Smart Search on Seerr')));
+
+    itemsApi.people!.complete({'Items': []});
+    await settle();
+  });
+
   // The mic is the trailing icon in the pill, so right reaches it and left
   // comes back.
+  testWidgets('top results mix library titles with ones to request', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    GetIt.instance.registerSingletonAsync<SeerrRepository>(
+      () async => _FakeSeerrRepository([
+        SeerrDiscoverItem.fromJson(const {
+          'id': 9,
+          'mediaType': 'movie',
+          'title': 'Requestable One',
+        }),
+      ]),
+    );
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SearchScreen(initialQuery: 'one'),
+      ),
+    );
+    Future<void> settle() => tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      await settle();
+    }
+
+    double top(String text) => tester.getTopLeft(find.text(text).first).dy;
+    expect(top('Top results'), lessThan(top('Movies')));
+    expect(top('Movies'), lessThan(top('To request')));
+    // Each title shows in the top row and again in its own row below.
+    expect(find.text('Movie One'), findsNWidgets(2));
+    expect(find.text('Requestable One'), findsNWidgets(2));
+    expect(top('Requestable One'), lessThan(top('Movies')));
+
+    itemsApi.people!.complete({'Items': []});
+    await settle();
+  });
+
   testWidgets('TV D-pad moves from the field to the mic and back', (
     tester,
   ) async {
