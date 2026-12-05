@@ -179,7 +179,7 @@ class RequestProgressService extends ChangeNotifier {
 
   /// Starts polling once. Safe to call from every widget that shows progress.
   void ensureStarted() {
-    if (_timer != null || _unsupported) return;
+    if (_timer != null || _unsupported || _polling) return;
     unawaited(refresh());
   }
 
@@ -187,11 +187,19 @@ class RequestProgressService extends ChangeNotifier {
   Future<void> refresh() async {
     if (_polling) return;
     _polling = true;
+    var asked = false;
     try {
-      await _poll();
+      asked = await _poll();
     } finally {
       _polling = false;
-      _schedule();
+      // Without a signed-in server there is nothing to ask yet; the next
+      // ensureStarted() tries again instead of leaving a timer running.
+      if (asked) {
+        _schedule();
+      } else {
+        _timer?.cancel();
+        _timer = null;
+      }
     }
   }
 
@@ -202,14 +210,14 @@ class RequestProgressService extends ChangeNotifier {
   }
 
   Uri? _base() {
-    final MediaServerClient client;
+    final Uri? server;
     try {
-      client = _client();
+      final client = _client();
+      if (client.serverType == ServerType.plex) return null;
+      server = Uri.tryParse(client.baseUrl);
     } catch (_) {
       return null;
     }
-    if (client.serverType == ServerType.plex) return null;
-    final server = Uri.tryParse(client.baseUrl);
     if (server == null || server.host.isEmpty) return null;
     return Uri(
       scheme: server.scheme.isEmpty ? 'http' : server.scheme,
@@ -219,10 +227,11 @@ class RequestProgressService extends ChangeNotifier {
     );
   }
 
-  Future<void> _poll() async {
+  /// Returns false when there was no server to ask.
+  Future<bool> _poll() async {
     final uri = _base();
     final token = _safeToken();
-    if (uri == null || token == null) return;
+    if (uri == null || token == null) return false;
     try {
       final res = await _dio.getUri<Object?>(
         uri,
@@ -233,10 +242,10 @@ class RequestProgressService extends ChangeNotifier {
       if (res.statusCode == 404) {
         // A server without the companion API: stop asking.
         _unsupported = true;
-        return;
+        return true;
       }
       final data = res.data;
-      if (res.statusCode != 200 || data is! Map) return;
+      if (res.statusCode != 200 || data is! Map) return true;
       final list = <RequestProgress>[
         for (final r in (data['pedidos'] as List?) ?? const [])
           ?RequestProgress.fromJson(r),
@@ -245,6 +254,7 @@ class RequestProgressService extends ChangeNotifier {
     } catch (e) {
       debugPrint('homelab pedidos: $e');
     }
+    return true;
   }
 
   String? _safeToken() {
