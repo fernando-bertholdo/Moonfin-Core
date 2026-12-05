@@ -126,7 +126,8 @@ def pedidos(agora=None, usuario=None, todos=False):
             'busca': _t(r.get('indexed')) or _t(r.get('riven_pedido')),
             'preparo': _t(r.get('scraped')),
             'biblioteca': _t(r.get('downloaded')) or _t(r.get('completed')) or _t(r.get('symlink')),
-            'pronto': _t(r.get('jellyfin')),
+            # a coluna jellyfin muda quando o arquivo e trocado (troca de versao); o pronto vale a 1a vez.
+            'pronto': min([t for t in (_t(r.get('jellyfin')), _t(r.get('completed'))) if t], default=None) if _t(r.get('jellyfin')) else None,
         }
         if not quando['pedido']: continue
         # o registro guarda a 1a vez de cada coluna; re-buscas podem deixar horarios fora de ordem.
