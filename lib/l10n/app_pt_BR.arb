@@ -14943,5 +14943,9 @@
         "description": "Title of a row a Silo server offers for Home"
     },
   "searchTopResults": "Melhores resultados",
-  "searchToRequest": "Para pedir"
+  "searchToRequest": "Para pedir",
+  "navWatchlist": "Minha lista",
+  "showWatchlistButton": "Mostrar botão Minha lista",
+  "showWatchlistButtonSubtitle": "Abre pela barra de navegação os títulos que você salvou para ver depois",
+  "watchlistEmpty": "Sua lista está vazia"
 }

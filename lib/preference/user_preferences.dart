@@ -2189,10 +2189,11 @@ class UserPreferences extends ChangeNotifier {
     defaultValue: true,
   );
 
-  /// Off by default, and only drawn while Seerr is available.
+  /// Only drawn while Seerr is available. The fork turns it on by default
+  /// (upstream keeps it off).
   static final showWatchlistButton = Preference(
     key: 'pref_show_watchlist_button',
-    defaultValue: false,
+    defaultValue: true,
   );
 
   static final showLiveTvButton = Preference(
