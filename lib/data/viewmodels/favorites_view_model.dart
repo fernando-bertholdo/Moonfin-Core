@@ -523,7 +523,10 @@ class FavoritesViewModel extends ChangeNotifier {
       serverId: card.serverId,
       rawData: {
         ...raw,
-        'Name': _text(raw['Name'] as String?) ?? _text(name) ?? '',
+        // Fork: the detail's name is in the user's language, while the
+        // watchlist keeps whatever title was stored when it was added (our
+        // Letterboxd sync stores English, HTML-escaped titles).
+        'Name': _text(name) ?? _text(raw['Name'] as String?) ?? '',
         'PosterPath': _text(raw['PosterPath'] as String?) ?? posterPath ?? '',
         'BackdropPath':
             _text(raw['BackdropPath'] as String?) ?? backdropPath ?? '',

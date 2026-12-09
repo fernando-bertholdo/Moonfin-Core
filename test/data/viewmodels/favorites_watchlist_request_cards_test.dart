@@ -199,7 +199,7 @@ void main() {
     expect(cards, {
       '1': ('Detail movie', '/movie.jpg'),
       '2': ('Detail series', '/series.jpg'),
-      '3': ('Own title', '/own.jpg'),
+      '3': ('Detail movie', '/own.jpg'),
     });
   });
 
