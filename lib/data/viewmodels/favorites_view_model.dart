@@ -360,10 +360,17 @@ class FavoritesViewModel extends ChangeNotifier {
       final fetched = before + page.results.length;
       _rowFetchedCounts[type] = fetched;
       final more = page.page < page.totalPages;
+      // A card filled in on an earlier visit shows filled in right away, so
+      // only the titles not seen before wait for their detail.
       final requestCards = withoutUnratedOrBlockedItems([
-        for (final item in page.results) _requestCard(item),
+        for (final item in page.results)
+          _filledCards[_filledCardKey(_requestCard(item))] ??
+              _requestCard(item),
       ]);
-      _requestCardsToEnrich = requestCards;
+      _requestCardsToEnrich = [
+        for (final card in requestCards)
+          if (!_filledCards.containsKey(_filledCardKey(card))) card,
+      ];
       return (
         [...library, ...requestCards],
         // The whole watchlist when Seerr says how long it is, so the count
@@ -382,6 +389,28 @@ class FavoritesViewModel extends ChangeNotifier {
   /// Each lookup waits out its own request, so no more than this many hold
   /// Silo's six request slots at once and the rest stay free for the screen.
   static const _requestCardConcurrency = 3;
+
+  /// Request cards already filled in from their detail, kept for the life of
+  /// the app so opening the Watchlist again doesn't look every title up anew.
+  /// Keyed by server as well, since two servers can point at different
+  /// Seerrs. Oldest entries go first once it's full.
+  static final Map<String, AggregatedItem> _filledCards = {};
+  static const _filledCardLimit = 1000;
+
+  String _filledCardKey(AggregatedItem card) =>
+      '${_client.baseUrl}|${_requestCardKey(card)}';
+
+  void _rememberFilledCard(AggregatedItem card) {
+    final key = _filledCardKey(card);
+    _filledCards.remove(key);
+    _filledCards[key] = card;
+    while (_filledCards.length > _filledCardLimit) {
+      _filledCards.remove(_filledCards.keys.first);
+    }
+  }
+
+  @visibleForTesting
+  static void clearFilledCards() => _filledCards.clear();
 
   /// A Watchlist card for a title the library lacks, from what the watchlist
   /// lists. Silo's includes the age rating, so the card is filtered right
@@ -424,6 +453,7 @@ class FavoritesViewModel extends ChangeNotifier {
         await mapBounded(cards, _requestCardConcurrency, (card) async {
           if (stale()) return null;
           final filled = await _withDetail(repo, card);
+          if (filled != null) _rememberFilledCard(filled);
           if (filled != null && !stale()) _swapRequestCard(filled);
           return filled;
         });

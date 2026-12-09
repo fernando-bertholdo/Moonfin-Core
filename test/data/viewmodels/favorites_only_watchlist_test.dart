@@ -31,6 +31,7 @@ void main() {
   setUp(() async {
     await GetIt.instance.reset();
     resetParentalFilterCache();
+    FavoritesViewModel.clearFilledCards();
     SharedPreferences.setMockInitialValues({});
     final store = PreferenceStore();
     await store.init();
@@ -133,5 +134,27 @@ void main() {
     expect(vm.types, FavoritesViewModel.rowTypes);
     expect(vm.rowItems[FavoriteTypeFilter.movie]!.single.id, 'fav');
     expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+  });
+
+  test('a card filled in once opens filled in the next time', () async {
+    when(() => seerr.getMovieDetails(7)).thenAnswer(
+      (_) async => const SeerrMovieDetails(
+        id: 7,
+        title: 'Seven',
+        posterPath: '/seven.jpg',
+      ),
+    );
+    final first = build(only: FavoriteTypeFilter.watchlist);
+    await first.load();
+    await pumpEventQueue();
+    first.dispose();
+
+    final second = build(only: FavoriteTypeFilter.watchlist);
+    addTearDown(second.dispose);
+    await second.load();
+
+    final card = second.rowItems[FavoriteTypeFilter.watchlist]!.single;
+    expect(card.rawData['PosterPath'], '/seven.jpg');
+    verify(() => seerr.getMovieDetails(7)).called(1);
   });
 }

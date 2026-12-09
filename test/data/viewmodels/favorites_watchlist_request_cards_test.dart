@@ -40,6 +40,7 @@ void main() {
   setUp(() async {
     await GetIt.instance.reset();
     resetParentalFilterCache();
+    FavoritesViewModel.clearFilledCards();
     SharedPreferences.setMockInitialValues({});
     final store = PreferenceStore();
     await store.init();
