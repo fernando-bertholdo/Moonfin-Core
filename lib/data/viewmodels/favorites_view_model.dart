@@ -494,6 +494,8 @@ class FavoritesViewModel extends ChangeNotifier {
     String? contentRating;
     int? runtimeMinutes;
     double? voteAverage;
+    List<SeerrGenre> genres = const [];
+    SeerrMediaInfo? mediaInfo;
     try {
       if (raw['SeerrMediaType'] == 'tv') {
         final d = await repo.getTvDetails(tmdbId);
@@ -504,6 +506,8 @@ class FavoritesViewModel extends ChangeNotifier {
         date = d.firstAirDate;
         contentRating = d.contentRating;
         voteAverage = d.voteAverage;
+        genres = d.genres;
+        mediaInfo = d.mediaInfo;
       } else {
         final d = await repo.getMovieDetails(tmdbId);
         name = d.title;
@@ -514,6 +518,8 @@ class FavoritesViewModel extends ChangeNotifier {
         contentRating = d.contentRating;
         voteAverage = d.voteAverage;
         runtimeMinutes = d.runtime;
+        genres = d.genres;
+        mediaInfo = d.mediaInfo;
       }
     } catch (_) {
       return null;
@@ -530,7 +536,12 @@ class FavoritesViewModel extends ChangeNotifier {
         'PosterPath': _text(raw['PosterPath'] as String?) ?? posterPath ?? '',
         'BackdropPath':
             _text(raw['BackdropPath'] as String?) ?? backdropPath ?? '',
-        'Overview': _text(raw['Overview'] as String?) ?? overview ?? '',
+        // Fork: same for the overview.
+        'Overview': _text(overview) ?? _text(raw['Overview'] as String?) ?? '',
+        if (genres.isNotEmpty)
+          'Genres': [for (final g in genres.take(3)) g.name],
+        'SeerrStatus': ?mediaInfo?.status,
+        'JellyfinId': ?_text(mediaInfo?.jellyfinMediaId),
         'ProductionYear': ?(raw['ProductionYear'] ?? _year(_text(date))),
         'OfficialRating':
             ?(_text(raw['OfficialRating'] as String?) ?? _text(contentRating)),
@@ -553,6 +564,56 @@ class FavoritesViewModel extends ChangeNotifier {
   static int? _year(String? date) => date != null && date.length >= 4
       ? int.tryParse(date.substring(0, 4))
       : null;
+
+  /// Takes [item] off the Seerr watchlist and out of the Watchlist row.
+  /// Returns where it sat, for [restoreToWatchlist], or null when Seerr
+  /// refused, in which case the row is left as it was.
+  Future<int?> removeFromWatchlist(AggregatedItem item) async {
+    const type = FavoriteTypeFilter.watchlist;
+    final row = _rowItems[type];
+    final tmdbId = int.tryParse(item.id) ?? 0;
+    if (row == null || item.serverId != 'seerr' || tmdbId <= 0) return null;
+    final index = row.indexOf(item);
+    if (index < 0) return null;
+    try {
+      final repo = await GetIt.instance.getAsync<SeerrRepository>();
+      await repo.removeFromWatchlist(
+        tmdbId: tmdbId,
+        mediaType: item.rawData['SeerrMediaType'] as String? ?? 'movie',
+      );
+    } catch (_) {
+      return null;
+    }
+    if (_disposed) return null;
+    _rowItems[type] = [...row]..remove(item);
+    final total = _rowTotalCounts[type];
+    if (total != null && total > 0) _rowTotalCounts[type] = total - 1;
+    notifyListeners();
+    return index;
+  }
+
+  /// Puts back a title [removeFromWatchlist] took off, at [index].
+  Future<void> restoreToWatchlist(AggregatedItem item, int index) async {
+    const type = FavoriteTypeFilter.watchlist;
+    final tmdbId = int.tryParse(item.id) ?? 0;
+    if (tmdbId <= 0) return;
+    try {
+      final repo = await GetIt.instance.getAsync<SeerrRepository>();
+      await repo.addToWatchlist(
+        tmdbId: tmdbId,
+        mediaType: item.rawData['SeerrMediaType'] as String? ?? 'movie',
+      );
+    } catch (_) {
+      return;
+    }
+    if (_disposed) return;
+    final row = [...?_rowItems[type]];
+    row.insert(index.clamp(0, row.length), item);
+    _rowItems[type] = row;
+    final total = _rowTotalCounts[type];
+    if (total != null) _rowTotalCounts[type] = total + 1;
+    notifyListeners();
+  }
 
   Future<void> loadMoreForType(FavoriteTypeFilter type) async {
     final items = _rowItems[type];

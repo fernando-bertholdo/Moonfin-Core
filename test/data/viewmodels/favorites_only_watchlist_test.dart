@@ -114,16 +114,19 @@ void main() {
     );
   });
 
-  test('the watchlist keeps its tab even when favorites use the grid', () async {
-    await prefs.set(
-      UserPreferences.favoritesViewStyle,
-      FavoritesViewStyle.library,
-    );
-    final vm = build(only: FavoriteTypeFilter.watchlist);
-    addTearDown(vm.dispose);
+  test(
+    'the watchlist keeps its tab even when favorites use the grid',
+    () async {
+      await prefs.set(
+        UserPreferences.favoritesViewStyle,
+        FavoritesViewStyle.library,
+      );
+      final vm = build(only: FavoriteTypeFilter.watchlist);
+      addTearDown(vm.dispose);
 
-    expect(vm.viewStyle, FavoritesViewStyle.home);
-  });
+      expect(vm.viewStyle, FavoritesViewStyle.home);
+    },
+  );
 
   test('the full screen still loads every kind', () async {
     final vm = build();
@@ -156,5 +159,75 @@ void main() {
     final card = second.rowItems[FavoriteTypeFilter.watchlist]!.single;
     expect(card.rawData['PosterPath'], '/seven.jpg');
     verify(() => seerr.getMovieDetails(7)).called(1);
+  });
+
+  test('a filled card carries what the spotlight shows', () async {
+    when(() => seerr.getMovieDetails(7)).thenAnswer(
+      (_) async => const SeerrMovieDetails(
+        id: 7,
+        title: 'Seven',
+        overview: 'Localized overview',
+        genres: [SeerrGenre(id: 1, name: 'Drama')],
+        mediaInfo: SeerrMediaInfo(status: 5, jellyfinMediaId: 'jf7'),
+      ),
+    );
+    final vm = build(only: FavoriteTypeFilter.watchlist);
+    addTearDown(vm.dispose);
+    await vm.load();
+    await pumpEventQueue();
+
+    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.single;
+    expect(card.overview, 'Localized overview');
+    expect(card.genres, ['Drama']);
+    expect(card.rawData['SeerrStatus'], 5);
+    expect(card.rawData['JellyfinId'], 'jf7');
+  });
+
+  test('removing a title takes it off Seerr and out of the row', () async {
+    when(
+      () => seerr.removeFromWatchlist(
+        tmdbId: any(named: 'tmdbId'),
+        mediaType: any(named: 'mediaType'),
+      ),
+    ).thenAnswer((_) async {});
+    when(
+      () => seerr.addToWatchlist(
+        tmdbId: any(named: 'tmdbId'),
+        mediaType: any(named: 'mediaType'),
+      ),
+    ).thenAnswer((_) async {});
+    final vm = build(only: FavoriteTypeFilter.watchlist);
+    addTearDown(vm.dispose);
+    await vm.load();
+    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.single;
+
+    final index = await vm.removeFromWatchlist(card);
+
+    expect(index, 0);
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist], isEmpty);
+    expect(vm.totalCount, 119);
+    verify(() => seerr.removeFromWatchlist(tmdbId: 7, mediaType: 'movie'))
+        .called(1);
+
+    await vm.restoreToWatchlist(card, index!);
+
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+    expect(vm.totalCount, 120);
+  });
+
+  test('a refused removal leaves the row alone', () async {
+    when(
+      () => seerr.removeFromWatchlist(
+        tmdbId: any(named: 'tmdbId'),
+        mediaType: any(named: 'mediaType'),
+      ),
+    ).thenThrow(Exception('403'));
+    final vm = build(only: FavoriteTypeFilter.watchlist);
+    addTearDown(vm.dispose);
+    await vm.load();
+    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.single;
+
+    expect(await vm.removeFromWatchlist(card), isNull);
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
   });
 }

@@ -14947,5 +14947,7 @@
   "navWatchlist": "Minha lista",
   "showWatchlistButton": "Mostrar botão Minha lista",
   "showWatchlistButtonSubtitle": "Abre pela barra de navegação os títulos que você salvou para ver depois",
-  "watchlistEmpty": "Sua lista está vazia"
+  "watchlistEmpty": "Sua lista está vazia",
+  "watchlistRemoved": "{title} saiu da sua lista",
+  "undo": "Desfazer"
 }
