@@ -322,7 +322,12 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     }
     if (key.isUpKey) {
       if (index < columns) {
-        _tabsFocusNode.requestFocus();
+        if (widget.only != null) {
+          // No tabs above a single kind, so go on to the header.
+          FocusScope.of(context).focusInDirection(TraversalDirection.up);
+        } else {
+          _tabsFocusNode.requestFocus();
+        }
         return KeyEventResult.handled;
       }
       _focusGridCell(index - columns);
@@ -396,8 +401,11 @@ class _FavoritesScreenState extends State<FavoritesScreen>
 
   @override
   Widget build(BuildContext context) => RequestInitialFocus(
-    targetNode:
-        _vm.viewStyle == FavoritesViewStyle.home ? _tabsFocusNode : null,
+    targetNode: widget.only != null
+        ? (_focusTrackedItems.isNotEmpty ? getGridItemFocusNode(0) : null)
+        : _vm.viewStyle == FavoritesViewStyle.home
+        ? _tabsFocusNode
+        : null,
     child: QuickReturnWrapper(
       scrollController: _scrollController,
       // cleanupGridFocusNodes disposes node 0 once the list empties, and the
@@ -519,6 +527,14 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     ];
 
     final selectedType = visibleTypes[_selectedTab];
+
+    // A single kind is already named by the title, so it needs no tab.
+    if (widget.only != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: _buildTabGrid(selectedType, horizontalPadding),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

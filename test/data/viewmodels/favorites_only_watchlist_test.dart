@@ -69,7 +69,8 @@ void main() {
     when(() => seerr.getWatchlist(page: any(named: 'page'))).thenAnswer(
       (_) async => const SeerrDiscoverPage(
         results: [SeerrDiscoverItem(id: 7, mediaType: 'movie', title: 'Seven')],
-        totalPages: 1,
+        totalPages: 6,
+        totalResults: 120,
         page: 1,
       ),
     );
@@ -96,6 +97,8 @@ void main() {
     expect(vm.types, [FavoriteTypeFilter.watchlist]);
     expect(vm.rowItems.keys, [FavoriteTypeFilter.watchlist]);
     expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+    // The header counts the whole watchlist, not just the first page.
+    expect(vm.totalCount, 120);
     verifyNever(
       () => api.getItems(
         sortBy: any(named: 'sortBy'),

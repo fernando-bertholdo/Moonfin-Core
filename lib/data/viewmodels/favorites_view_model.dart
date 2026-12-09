@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
@@ -54,7 +55,9 @@ class FavoritesViewModel extends ChangeNotifier {
   Map<FavoriteTypeFilter, List<AggregatedItem>> _rowItems = {};
   Map<FavoriteTypeFilter, List<AggregatedItem>> get rowItems => _rowItems;
 
-  int get totalCount => _viewStyle == FavoritesViewStyle.home
+  int get totalCount => only != null
+      ? rowTotalCount(only!)
+      : _viewStyle == FavoritesViewStyle.home
       ? _rowItems.values.fold(0, (sum, list) => sum + list.length)
       : _gridTotalCount;
 
@@ -101,6 +104,7 @@ class FavoritesViewModel extends ChangeNotifier {
   int _gridFetchedCount = 0;
   final Map<FavoriteTypeFilter, int> _rowFetchedCounts = {};
   int _watchlistPages = 0;
+  int _watchlistLibraryCount = 0;
 
   /// Watchlist request cards waiting for their detail, which is read once
   /// they're in the row so the screen doesn't wait on it.
@@ -205,6 +209,7 @@ class FavoritesViewModel extends ChangeNotifier {
     _rowTotalCounts.clear();
     _rowFetchedCounts.clear();
     _watchlistPages = 0;
+    _watchlistLibraryCount = 0;
     _requestCardsToEnrich = const [];
     final generation = ++_loadGeneration;
     _gridItems = const [];
@@ -348,16 +353,26 @@ class FavoritesViewModel extends ChangeNotifier {
       if (!repo.isAvailable) return (library, library.length);
       final page = await repo.getWatchlist(page: _watchlistPages + 1);
       if (stale()) return (library, library.length);
+      final before = _rowFetchedCounts[type] ?? 0;
+      // The library titles Silo listed ahead of the first page.
+      if (_watchlistPages == 0) _watchlistLibraryCount = before;
       _watchlistPages = page.page;
-      final fetched = (_rowFetchedCounts[type] ?? 0) + page.results.length;
+      final fetched = before + page.results.length;
       _rowFetchedCounts[type] = fetched;
+      final more = page.page < page.totalPages;
       final requestCards = withoutUnratedOrBlockedItems([
         for (final item in page.results) _requestCard(item),
       ]);
       _requestCardsToEnrich = requestCards;
       return (
         [...library, ...requestCards],
-        page.page < page.totalPages ? fetched + 1 : fetched,
+        // The whole watchlist when Seerr says how long it is, so the count
+        // shown isn't only what has loaded so far. One past what has loaded
+        // keeps the paging going when it doesn't.
+        math.max(
+          more ? fetched + 1 : fetched,
+          _watchlistLibraryCount + page.totalResults,
+        ),
       );
     } catch (_) {
       return (library, library.length);
