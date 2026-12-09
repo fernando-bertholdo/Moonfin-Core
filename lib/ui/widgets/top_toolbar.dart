@@ -1441,6 +1441,10 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         !kidsMode &&
         _prefs.get(UserPreferences.showCalendarButton) &&
         GetIt.instance<PluginSyncService>().calendarAvailable;
+    final showWatchlist =
+        !kidsMode &&
+        _prefs.get(UserPreferences.showWatchlistButton) &&
+        GetIt.instance<PluginSyncService>().seerrAvailable;
     final l10n = AppLocalizations.of(context);
     final seerrNavLabel = seerrPrefs.labelOrDefault(l10n.seerr);
     final style = _style;
@@ -1568,6 +1572,24 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
                     onPressed: () {
                       if (_isActive(Destinations.allFavorites)) return;
                       context.navigateTopLevel(Destinations.allFavorites);
+                    },
+                  ),
+                ),
+              ],
+              if (showWatchlist) ...[
+                _gap(),
+                _orderButton(
+                  order: (order++).toDouble(),
+                  child: ExpandableIconButton(
+                    key: const ValueKey('toolbar_watchlist'),
+                    selected: _isActive(Destinations.watchlist),
+                    forceExpanded: alwaysExpanded,
+                    icon: Icons.bookmark_rounded,
+                    label: l10n.navWatchlist,
+                    baseColor: nextNavColor(),
+                    onPressed: () {
+                      if (_isActive(Destinations.watchlist)) return;
+                      context.navigateTopLevel(Destinations.watchlist);
                     },
                   ),
                 ),

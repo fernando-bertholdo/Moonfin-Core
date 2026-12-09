@@ -80,6 +80,9 @@ class Destinations {
   static const allGenres = '/genres';
   static const allFavorites = '/favorites';
 
+  /// The Seerr watchlist on its own, opened from the navbar.
+  static const watchlist = '/watchlist';
+
   /// Opens the user's calendar style. The month grid sits under it.
   static const calendar = '/calendar';
   static const calendarMonth = '/calendar/month';

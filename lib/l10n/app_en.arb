@@ -17394,6 +17394,22 @@
   "@showCalendarButtonSubtitle": {
     "description": "Subtitle of the Show Calendar Button setting"
   },
+  "navWatchlist": "Watchlist",
+  "@navWatchlist": {
+    "description": "Name of the Seerr watchlist screen, on the navigation bar button and as the screen title"
+  },
+  "showWatchlistButton": "Show Watchlist Button",
+  "@showWatchlistButton": {
+    "description": "Settings toggle that adds the Watchlist button to the navigation bar"
+  },
+  "showWatchlistButtonSubtitle": "Open the titles you saved to watch later from the navigation bar",
+  "@showWatchlistButtonSubtitle": {
+    "description": "Subtitle of the Show Watchlist Button setting"
+  },
+  "watchlistEmpty": "Your watchlist is empty",
+  "@watchlistEmpty": {
+    "description": "Empty state of the Watchlist screen"
+  },
   "calendarFullCalendar": "Full calendar",
   "@calendarFullCalendar": {
     "description": "Button on the calendar that opens the month grid"

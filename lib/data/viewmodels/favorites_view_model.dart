@@ -41,6 +41,13 @@ class FavoritesViewModel extends ChangeNotifier {
     FavoriteTypeFilter.watchlist,
   ];
 
+  /// Set when the screen shows a single kind, such as the Watchlist on its
+  /// own. Null shows every kind.
+  final FavoriteTypeFilter? only;
+
+  /// The kinds this screen loads, in tab order.
+  List<FavoriteTypeFilter> get types => only == null ? rowTypes : [only!];
+
   FavoritesState _state = FavoritesState.loading;
   FavoritesState get state => _state;
 
@@ -115,6 +122,7 @@ class FavoritesViewModel extends ChangeNotifier {
     required MediaServerClient client,
     required UserPreferences prefs,
     required MdbListRepository mdbListRepository,
+    this.only,
   }) : _client = client,
        _prefs = prefs,
        _mdbListRepository = mdbListRepository {
@@ -124,7 +132,11 @@ class FavoritesViewModel extends ChangeNotifier {
     _posterSize = _prefs.resolveScreenPosterSize(
       UserPreferences.favoritesPosterSize,
     );
-    _viewStyle = _prefs.get(UserPreferences.favoritesViewStyle);
+    // A single kind has nothing to group, and the library grid can't page
+    // the Watchlist, so it always shows as its own tab.
+    _viewStyle = only != null
+        ? FavoritesViewStyle.home
+        : _prefs.get(UserPreferences.favoritesViewStyle);
     userDataSync.addListener(_onUserDataChanged);
   }
 
@@ -203,16 +215,17 @@ class FavoritesViewModel extends ChangeNotifier {
     try {
       if (_viewStyle == FavoritesViewStyle.home) {
         final results = await Future.wait(
-          rowTypes.map((type) => _fetchRowItems(type, startIndex: 0)),
+          types.map((type) => _fetchRowItems(type, startIndex: 0)),
         );
         // A load started while this one waited has its own rows, and this
         // one's Watchlist stopped short when it saw that.
         if (generation != _loadGeneration) return;
         final map = <FavoriteTypeFilter, List<AggregatedItem>>{};
-        for (var i = 0; i < rowTypes.length; i++) {
+        final loaded = types;
+        for (var i = 0; i < loaded.length; i++) {
           if (results[i].$1.isNotEmpty) {
-            map[rowTypes[i]] = results[i].$1;
-            _rowTotalCounts[rowTypes[i]] = results[i].$2;
+            map[loaded[i]] = results[i].$1;
+            _rowTotalCounts[loaded[i]] = results[i].$2;
           }
         }
         _rowItems = map;

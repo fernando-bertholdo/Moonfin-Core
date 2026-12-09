@@ -851,6 +851,16 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
           current: _isActive(Destinations.allFavorites),
           onSelect: () => goTop(Destinations.allFavorites),
         ),
+      if (!kidsMode &&
+          _prefs.get(UserPreferences.showWatchlistButton) &&
+          sync.seerrAvailable)
+        NavEntry(
+          id: 'watchlist',
+          label: l10n.navWatchlist,
+          icon: Icons.bookmark_rounded,
+          current: _isActive(Destinations.watchlist),
+          onSelect: () => goTop(Destinations.watchlist),
+        ),
       if (_showLiveTvButton)
         NavEntry(
           id: 'livetv',
@@ -1576,6 +1586,25 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
                       }
                       _markNavigationAwayFromSidebar();
                       context.navigateTopLevel(Destinations.allFavorites);
+                    },
+                  ),
+                if (!kidsMode &&
+                    _prefs.get(UserPreferences.showWatchlistButton) &&
+                    GetIt.instance<PluginSyncService>().seerrAvailable)
+                  _SidebarItem(
+                    key: const ValueKey('sidebar-watchlist'),
+                    icon: Icons.bookmark_rounded,
+                    label: l10n.navWatchlist,
+                    baseColor: nextMainSidebarColor(),
+                    showLabel: _showLabels,
+                    onPressed: () {
+                      _onNavigate();
+                      if (_isActive(Destinations.watchlist)) {
+                        _exitSidebarToContent();
+                        return;
+                      }
+                      _markNavigationAwayFromSidebar();
+                      context.navigateTopLevel(Destinations.watchlist);
                     },
                   ),
                 if (showLiveTv)

@@ -1,0 +1,134 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:jellyfin_preference/jellyfin_preference.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:moonfin/data/repositories/mdblist_repository.dart';
+import 'package:moonfin/data/repositories/seerr_repository.dart';
+import 'package:moonfin/data/services/seerr/seerr_api_models.dart';
+import 'package:moonfin/data/utils/blocked_ratings.dart';
+import 'package:moonfin/data/viewmodels/favorites_view_model.dart';
+import 'package:moonfin/preference/preference_constants.dart';
+import 'package:moonfin/preference/user_preferences.dart';
+import 'package:server_core/server_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Client extends Mock implements MediaServerClient {}
+
+class _ItemsApi extends Mock implements ItemsApi {}
+
+class _MdbList extends Mock implements MdbListRepository {}
+
+class _Seerr extends Mock implements SeerrRepository {}
+
+// The navbar's Watchlist button opens the favorites screen narrowed to the
+// Watchlist, which must skip the server's favorites entirely.
+void main() {
+  late UserPreferences prefs;
+  late _ItemsApi api;
+  late _Client client;
+  late _Seerr seerr;
+
+  setUp(() async {
+    await GetIt.instance.reset();
+    resetParentalFilterCache();
+    SharedPreferences.setMockInitialValues({});
+    final store = PreferenceStore();
+    await store.init();
+    prefs = UserPreferences(store);
+    GetIt.instance.registerSingleton<UserPreferences>(prefs);
+
+    api = _ItemsApi();
+    when(
+      () => api.getItems(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        startIndex: any(named: 'startIndex'),
+        limit: any(named: 'limit'),
+        recursive: any(named: 'recursive'),
+        isFavorite: any(named: 'isFavorite'),
+        includeItemTypes: any(named: 'includeItemTypes'),
+        fields: any(named: 'fields'),
+      ),
+    ).thenAnswer(
+      (_) async => {
+        'Items': [
+          {'Id': 'fav', 'Type': 'Movie', 'Name': 'Favorite'},
+        ],
+        'TotalRecordCount': 1,
+      },
+    );
+    client = _Client();
+    when(() => client.itemsApi).thenReturn(api);
+    when(() => client.serverType).thenReturn(ServerType.jellyfin);
+    when(() => client.baseUrl).thenReturn('https://jellyfin.test');
+
+    seerr = _Seerr();
+    when(() => seerr.ensureInitialized()).thenAnswer((_) async {});
+    when(() => seerr.isAvailable).thenReturn(true);
+    when(() => seerr.getMovieDetails(any())).thenThrow(Exception('offline'));
+    when(() => seerr.getWatchlist(page: any(named: 'page'))).thenAnswer(
+      (_) async => const SeerrDiscoverPage(
+        results: [SeerrDiscoverItem(id: 7, mediaType: 'movie', title: 'Seven')],
+        totalPages: 1,
+        page: 1,
+      ),
+    );
+    GetIt.instance.registerLazySingletonAsync<SeerrRepository>(
+      () async => seerr,
+    );
+  });
+
+  tearDown(() async => GetIt.instance.reset());
+
+  FavoritesViewModel build({FavoriteTypeFilter? only}) => FavoritesViewModel(
+    client: client,
+    prefs: prefs,
+    mdbListRepository: _MdbList(),
+    only: only,
+  );
+
+  test('only the watchlist loads when the screen is narrowed to it', () async {
+    final vm = build(only: FavoriteTypeFilter.watchlist);
+    addTearDown(vm.dispose);
+
+    await vm.load();
+
+    expect(vm.types, [FavoriteTypeFilter.watchlist]);
+    expect(vm.rowItems.keys, [FavoriteTypeFilter.watchlist]);
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+    verifyNever(
+      () => api.getItems(
+        sortBy: any(named: 'sortBy'),
+        sortOrder: any(named: 'sortOrder'),
+        startIndex: any(named: 'startIndex'),
+        limit: any(named: 'limit'),
+        recursive: any(named: 'recursive'),
+        isFavorite: any(named: 'isFavorite'),
+        includeItemTypes: any(named: 'includeItemTypes'),
+        fields: any(named: 'fields'),
+      ),
+    );
+  });
+
+  test('the watchlist keeps its tab even when favorites use the grid', () async {
+    await prefs.set(
+      UserPreferences.favoritesViewStyle,
+      FavoritesViewStyle.library,
+    );
+    final vm = build(only: FavoriteTypeFilter.watchlist);
+    addTearDown(vm.dispose);
+
+    expect(vm.viewStyle, FavoritesViewStyle.home);
+  });
+
+  test('the full screen still loads every kind', () async {
+    final vm = build();
+    addTearDown(vm.dispose);
+
+    await vm.load();
+
+    expect(vm.types, FavoritesViewModel.rowTypes);
+    expect(vm.rowItems[FavoriteTypeFilter.movie]!.single.id, 'fav');
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+  });
+}

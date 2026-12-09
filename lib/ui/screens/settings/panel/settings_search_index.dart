@@ -976,6 +976,13 @@ List<_SettingsSearchEntry> _buildSettingsSearchIndex({
       l10n.showFavoritesButton,
       subtitle: l10n.settingsShowFavoritesButtonInNavigation,
     ),
+    if (seerrAvailable)
+      navigation.leaf(
+        'pref_show_watchlist_button',
+        l10n.showWatchlistButton,
+        subtitle: l10n.showWatchlistButtonSubtitle,
+        keywords: ['seerr', 'watch later'],
+      ),
     if (liveTvOnAnyServer)
       navigation.leaf(
         'pref_show_live_tv_button',

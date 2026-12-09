@@ -759,6 +759,7 @@ class UserPreferences extends ChangeNotifier {
     'pref_show_shuffle_button',
     'pref_show_genres_button',
     'pref_show_favorites_button',
+    'pref_show_watchlist_button',
     'pref_show_live_tv_button',
     'pref_show_syncplay_button',
     'pref_show_downloads_button',
@@ -2186,6 +2187,12 @@ class UserPreferences extends ChangeNotifier {
   static final showFavoritesButton = Preference(
     key: 'pref_show_favorites_button',
     defaultValue: true,
+  );
+
+  /// Off by default, and only drawn while Seerr is available.
+  static final showWatchlistButton = Preference(
+    key: 'pref_show_watchlist_button',
+    defaultValue: false,
   );
 
   static final showLiveTvButton = Preference(

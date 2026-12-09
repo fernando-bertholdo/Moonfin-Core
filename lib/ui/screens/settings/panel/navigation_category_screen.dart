@@ -230,6 +230,14 @@ class _NavigationCategoryScreenState extends State<_NavigationCategoryScreen> {
                       icon: Icons.favorite,
                       onChanged: _pushPersonalizationSync,
                     ),
+                  if (seerrEnabledOnAccount && _syncService.seerrAvailable)
+                    SwitchPreferenceTile(
+                      preference: UserPreferences.showWatchlistButton,
+                      title: l10n.showWatchlistButton,
+                      subtitle: l10n.showWatchlistButtonSubtitle,
+                      icon: Icons.bookmark,
+                      onChanged: _pushPersonalizationSync,
+                    ),
                   if (SetupPreviewData.hasLiveTv &&
                       !onBar.contains(BottomNavTab.liveTv))
                     SwitchPreferenceTile(

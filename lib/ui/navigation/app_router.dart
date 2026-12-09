@@ -417,6 +417,11 @@ final appRouter = GoRouter(
       builder: (context, state) => const FavoritesScreen(),
     ),
     GoRoute(
+      path: Destinations.watchlist,
+      builder: (context, state) =>
+          const FavoritesScreen(only: FavoriteTypeFilter.watchlist),
+    ),
+    GoRoute(
       path: Destinations.folderBrowse,
       builder: (context, state) {
         final folderId = state.pathParameters['folderId']!;

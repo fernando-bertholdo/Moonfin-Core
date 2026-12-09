@@ -49,7 +49,11 @@ double _desktopUiScaleFactor() {
 }
 
 class FavoritesScreen extends StatefulWidget {
-  const FavoritesScreen({super.key});
+  /// Shows only this kind, titled with its name and without the tabs. The
+  /// navbar's Watchlist button opens the Watchlist this way.
+  final FavoriteTypeFilter? only;
+
+  const FavoritesScreen({super.key, this.only});
 
   @override
   State<FavoritesScreen> createState() => _FavoritesScreenState();
@@ -77,6 +81,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
       client: GetIt.instance<MediaServerClient>(),
       prefs: _prefs,
       mdbListRepository: GetIt.instance<MdbListRepository>(),
+      only: widget.only,
     );
     _vm.addListener(_onChanged);
     _vm.load();
@@ -217,7 +222,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
 
   List<FavoriteTypeFilter> _visibleTypes() {
     final result = <FavoriteTypeFilter>[];
-    for (final type in FavoritesViewModel.rowTypes) {
+    for (final type in _vm.types) {
       final items = _vm.rowItems[type];
       if (items != null && items.isNotEmpty) result.add(type);
     }
@@ -427,6 +432,9 @@ class _FavoritesScreenState extends State<FavoritesScreen>
           Column(
             children: [
               _FavoritesHeader(
+                title: _isWatchlist
+                    ? AppLocalizations.of(context).navWatchlist
+                    : AppLocalizations.of(context).favorites,
                 totalCount: _vm.totalCount,
                 focusedItem: _vm.focusedItem,
                 focusedRatings: _vm.focusedRatings,
@@ -437,8 +445,12 @@ class _FavoritesScreenState extends State<FavoritesScreen>
                 showLabels: _prefs.get(UserPreferences.showRatingLabels),
                 showBadges: _prefs.get(UserPreferences.showRatingBadges),
                 onHome: () => context.go(Destinations.home),
-                onSort: () => _showSortDialog(context),
-                onSettings: () => _showSettingsDialog(context),
+                // Sorting and the grid view only apply to the server's
+                // favorites, not to the Watchlist.
+                onSort: _isWatchlist ? null : () => _showSortDialog(context),
+                onSettings: _isWatchlist
+                    ? null
+                    : () => _showSettingsDialog(context),
               ),
               Expanded(child: _buildBody()),
             ],
@@ -478,12 +490,16 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     };
   }
 
+  bool get _isWatchlist => widget.only == FavoriteTypeFilter.watchlist;
+
   Widget _buildTabs() {
     final visibleTypes = _visibleTypes();
     if (visibleTypes.isEmpty) {
       return Center(
         child: Text(
-          AppLocalizations.of(context).noFavoritesYet,
+          _isWatchlist
+              ? AppLocalizations.of(context).watchlistEmpty
+              : AppLocalizations.of(context).noFavoritesYet,
           style: const TextStyle(color: Colors.white70),
         ),
       );
@@ -894,6 +910,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
 }
 
 class _FavoritesHeader extends StatelessWidget {
+  final String title;
   final int totalCount;
   final AggregatedItem? focusedItem;
   final Map<String, double> focusedRatings;
@@ -902,10 +919,11 @@ class _FavoritesHeader extends StatelessWidget {
   final bool showLabels;
   final bool showBadges;
   final VoidCallback onHome;
-  final VoidCallback onSort;
-  final VoidCallback onSettings;
+  final VoidCallback? onSort;
+  final VoidCallback? onSettings;
 
   const _FavoritesHeader({
+    required this.title,
     required this.totalCount,
     this.focusedItem,
     this.focusedRatings = const {},
@@ -934,7 +952,7 @@ class _FavoritesHeader extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                AppLocalizations.of(context).favorites,
+                title,
                 style: const TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w300,
@@ -977,22 +995,24 @@ class _FavoritesHeader extends StatelessWidget {
                 unfocusedIconAlpha: 128,
                 onTap: onHome,
               ),
-              const SizedBox(width: 4),
-              FocusableToolbarButton(
-                icon: Icons.sort,
-                size: 34,
-                iconSize: 22,
-                unfocusedIconAlpha: 128,
-                onTap: onSort,
-              ),
-              if (!isMobile) ...[
+              if (onSort case final onSort?) ...[
+                const SizedBox(width: 4),
+                FocusableToolbarButton(
+                  icon: Icons.sort,
+                  size: 34,
+                  iconSize: 22,
+                  unfocusedIconAlpha: 128,
+                  onTap: onSort,
+                ),
+              ],
+              if (!isMobile && onSettings != null) ...[
                 const SizedBox(width: 4),
                 FocusableToolbarButton(
                   icon: Icons.settings,
                   size: 34,
                   iconSize: 22,
                   unfocusedIconAlpha: 128,
-                  onTap: onSettings,
+                  onTap: onSettings!,
                 ),
               ],
             ],
