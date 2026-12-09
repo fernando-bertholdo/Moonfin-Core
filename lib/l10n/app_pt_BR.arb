@@ -930,7 +930,7 @@
     "@episodes": {
         "description": "Section header for episodes"
     },
-    "nextUp": "Próximo",
+    "nextUp": "Próximos",
     "@nextUp": {
         "description": "Home section: next up"
     },
@@ -6385,7 +6385,7 @@
         }
     },
     "liveTv": "TV ao vivo",
-    "continueWatchingAndNextUp": "Continue assistindo e a seguir",
+    "continueWatchingAndNextUp": "Continuar assistindo e próximos",
     "downloadingBatchProgress": "Baixando {current}/{total} — {fileName}",
     "@downloadingBatchProgress": {
         "placeholders": {
@@ -10538,7 +10538,7 @@
     "@genresAndTags": {
         "description": "Button and dialog title for browsing a title's genres, networks and tags"
     },
-    "yourWatchlist": "Sua lista de interesse",
+    "yourWatchlist": "Minha lista",
     "@yourWatchlist": {
         "description": "Seerr row: watchlist"
     },
