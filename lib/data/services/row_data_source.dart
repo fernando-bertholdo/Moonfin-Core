@@ -278,6 +278,28 @@ class RowDataSource {
     return row.copyWith(items: enrichedItems);
   }
 
+  /// The episodes the user played most recently, newest first, as raw items.
+  Future<List<dynamic>> loadRecentlyPlayedEpisodes() =>
+      fetchRecentlyPlayedEpisodeItems(_client);
+
+  /// The episode that follows [episode] in its series, or null when it is the
+  /// last one. Throws when the series no longer lists [episode].
+  Future<AggregatedItem?> loadEpisodeAfter(AggregatedItem episode) async {
+    final seriesId = episode.seriesId;
+    if (seriesId == null || seriesId.isEmpty) return null;
+    final response = await _client.itemsApi.getEpisodes(
+      seriesId,
+      fields: _fields,
+    );
+    // Missing episodes the server only lists as placeholders can't be played.
+    final episodes = _parseItems(response, episode.serverId)
+        .where((e) => e.rawData['LocationType'] != 'Virtual')
+        .toList();
+    final index = episodes.indexWhere((e) => e.id == episode.id);
+    if (index < 0) throw StateError('Episode ${episode.id} not in its series');
+    return index + 1 < episodes.length ? episodes[index + 1] : null;
+  }
+
   Future<HomeRow> loadResumeRelaxed(String serverId) async {
     final response = await getResumeItemsRelaxed(
       mediaTypes: 'Video',
