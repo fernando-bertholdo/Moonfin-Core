@@ -18,6 +18,7 @@ import '../../../data/models/home_row.dart';
 import '../../../data/repositories/multi_server_repository.dart';
 import '../../../data/repositories/user_views_repository.dart';
 import '../../../data/utils/latest_media_row_normalizer.dart';
+import '../../../data/utils/one_card_per_series.dart';
 import '../../../data/services/connectivity_service.dart';
 import '../../../data/services/home_row_cache_store.dart';
 import '../../../data/services/row_data_source.dart';
@@ -2626,7 +2627,10 @@ class HomeViewModel extends ChangeNotifier {
             'next up',
             () => _multiServerRepo.getAggregatedNextUp(),
           );
-          _applyMergedResumeRows(await resumeFuture, await nextUpFuture);
+          await _applyMergedResumeRows(
+            await resumeFuture,
+            await nextUpFuture,
+          );
         } else {
           final resumeFuture = _loadRowOrNull(
             'resume',
@@ -2636,7 +2640,10 @@ class HomeViewModel extends ChangeNotifier {
             'next up',
             () => _dataSource.loadNextUp(_serverId),
           );
-          _applyMergedResumeRows(await resumeFuture, await nextUpFuture);
+          await _applyMergedResumeRows(
+            await resumeFuture,
+            await nextUpFuture,
+          );
         }
       } catch (e) {
         debugPrint('[Home] Merged resume and next up load failed: $e');
@@ -2696,14 +2703,40 @@ class HomeViewModel extends ChangeNotifier {
     }
   }
 
+  /// One card per series in the merged row, following the episode the user
+  /// played last. A lookup that fails leaves the row as it was.
+  Future<List<AggregatedItem>> _oneCardPerSeries(
+    List<AggregatedItem> items,
+  ) async {
+    List<dynamic> recentlyPlayed = const [];
+    try {
+      recentlyPlayed = await _dataSource.loadRecentlyPlayedEpisodes();
+    } catch (e) {
+      debugPrint('[Home] Recently played episodes failed to load: $e');
+    }
+    return oneCardPerSeries(
+      items,
+      recentlyPlayed: recentlyPlayed,
+      recentlyPlayedServerId: _serverId,
+      episodeAfter: (episode) => episode.serverId == _serverId
+          ? _dataSource.loadEpisodeAfter(episode)
+          : Future.error(StateError('Episode from another server')),
+    );
+  }
+
   /// Merges a fresh first page of Continue Watching and Next Up into the
   /// resume row, deduped the way [appendNewArrivals] does it.
-  void _applyMergedResumeRows(HomeRow? resumeRow, HomeRow? nextUpRow) {
+  Future<void> _applyMergedResumeRows(
+    HomeRow? resumeRow,
+    HomeRow? nextUpRow,
+  ) async {
     if (resumeRow == null && nextUpRow == null) return;
-    final sorted = appendNewArrivals(const [], [
-      ..._prefs.filterContinueWatching(resumeRow?.items ?? const []),
-      ..._prefs.filterNextUp(nextUpRow?.items ?? const []),
-    ]);
+    final sorted = await _oneCardPerSeries(
+      appendNewArrivals(const [], [
+        ..._prefs.filterContinueWatching(resumeRow?.items ?? const []),
+        ..._prefs.filterNextUp(nextUpRow?.items ?? const []),
+      ]),
+    );
     final existing = _rows.firstWhereOrNull((r) => r.id == 'resume');
     if (existing != null &&
         keepsPagedRow(
@@ -2768,10 +2801,13 @@ class HomeViewModel extends ChangeNotifier {
     if (resumeRow == null && nextUpRow == null) return;
     _rowOffsets[row.id] = offset + _rowPageSize;
 
-    final appended = appendNewArrivals(row.items, [
-      ..._prefs.filterContinueWatching(resumeRow?.items ?? const []),
-      ..._prefs.filterNextUp(nextUpRow?.items ?? const []),
-    ]);
+    final appended = appendNewArrivals(
+      row.items,
+      withoutSeriesAlreadyShown(row.items, [
+        ..._prefs.filterContinueWatching(resumeRow?.items ?? const []),
+        ..._prefs.filterNextUp(nextUpRow?.items ?? const []),
+      ]),
+    );
     final addedNothing = appended.length == row.items.length;
 
     final items = filterEmptyElements(appended);
