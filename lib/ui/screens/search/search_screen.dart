@@ -47,6 +47,7 @@ import '../../widgets/focus/context_menu_sheet.dart';
 import '../../widgets/focus/request_initial_focus.dart';
 import '../../widgets/sliding_pill_tabs.dart';
 import '../../widgets/skeleton/skeleton_library_grid.dart';
+import '../../../util/search_ranking.dart';
 
 class SearchScreen extends StatefulWidget {
   final String? initialQuery;
@@ -1342,34 +1343,54 @@ class _SearchScreenState extends State<SearchScreen>
     return KeyEventResult.ignored;
   }
 
-  /// Library movies and shows first, then Seerr titles that aren't on the
-  /// server, so a title search shows the right title in one row whether or
-  /// not it's in the library. Empty unless both sides have something, since
-  /// otherwise it would only repeat a row below.
+  /// Movies and shows that answer the query by title, from the library first
+  /// and then from Seerr when they aren't on the server, so a title search
+  /// shows the right title in one row whether or not it's in the library.
+  /// Empty when it would only repeat one row below: no title matches, or only
+  /// library titles of a single kind.
   List<Object> _topResults() {
-    if (!_hasSeerr) return const [];
+    final intent = SearchIntent.parse(_vm.query);
     final library = <AggregatedItem>[];
+    final kinds = <String>{};
     for (final g in _vm.results) {
       final type = g.itemTypes.first;
-      if (type == 'Movie' || type == 'Series') {
-        library.addAll(g.items.take(_topLibraryPerType));
+      if (type != 'Movie' && type != 'Series') continue;
+      if (intent.mediaType != null &&
+          intent.mediaType != (type == 'Movie' ? 'movie' : 'tv')) {
+        continue;
       }
+      final matching = g.items
+          .where((item) => titleTier(item.name, intent.text) > 0)
+          .take(_topLibraryPerType)
+          .toList();
+      if (matching.isNotEmpty) kinds.add(type);
+      library.addAll(matching);
     }
-    if (library.isEmpty) return const [];
     final onServer = {
-      for (final item in library)
-        if (item.tmdbId != null) item.tmdbId!,
+      for (final g in _vm.results)
+        for (final item in g.items)
+          if (item.tmdbId != null) item.tmdbId!,
     };
-    final requestable = _vm.seerrResults
-        .where(
-          (s) =>
-              (s.mediaType == 'movie' || s.mediaType == 'tv') &&
-              !onServer.contains(s.id.toString()) &&
-              s.mediaInfo?.jellyfinMediaId == null,
-        )
-        .take(_topSeerrCount)
-        .toList();
-    if (requestable.isEmpty) return const [];
+    final requestable = !_hasSeerr
+        ? const <SeerrDiscoverItem>[]
+        : _vm.seerrResults
+              .where(
+                (s) =>
+                    (s.mediaType == 'movie' || s.mediaType == 'tv') &&
+                    (intent.mediaType == null ||
+                        s.mediaType == intent.mediaType) &&
+                    bestTitleTier([
+                          s.title ?? s.name,
+                          s.originalTitle,
+                          s.originalName,
+                        ], intent.text) >
+                        0 &&
+                    !onServer.contains(s.id.toString()) &&
+                    s.mediaInfo?.jellyfinMediaId == null,
+              )
+              .take(_topSeerrCount)
+              .toList();
+    if (requestable.isEmpty && kinds.length < 2) return const [];
     return [...library, ...requestable];
   }
 
@@ -1379,8 +1400,7 @@ class _SearchScreenState extends State<SearchScreen>
   /// A query of several words reads as a description ("90s mafia movie"),
   /// where smart search leads. A short one is usually a title, where the
   /// title matches lead and smart search follows the library rows.
-  bool get _queryLooksDescriptive =>
-      _vm.query.trim().split(RegExp(r'\s+')).length >= 4;
+  bool get _queryLooksDescriptive => queryLooksDescriptive(_vm.query);
 
   Widget _buildAllRows(double horizontalPadding) {
     final prefs = _userPreferences;
