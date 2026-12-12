@@ -10,6 +10,7 @@ import 'package:server_plex/server_plex.dart'
 import '../../l10n/current_app_localizations.dart';
 import '../../preference/user_preferences.dart';
 import '../../util/accent_folding.dart';
+import '../../util/search_ranking.dart';
 import '../models/aggregated_item.dart';
 import '../repositories/multi_server_repository.dart';
 import '../repositories/search_repository.dart';
@@ -31,7 +32,11 @@ class SearchResultGroup {
   });
 
   SearchResultGroup copyWith({List<AggregatedItem>? items}) =>
-      SearchResultGroup(title: title, itemTypes: itemTypes, items: items ?? this.items);
+      SearchResultGroup(
+        title: title,
+        itemTypes: itemTypes,
+        items: items ?? this.items,
+      );
 }
 
 /// A single retro game that matched the query. Games live behind the Moonbase
@@ -116,10 +121,9 @@ class SearchViewModel extends ChangeNotifier {
   }) : _seerrRepository = seerrRepository,
        _multiServerRepository = multiServerRepository,
        _pluginSync = pluginSync,
-       _scopedParentId =
-           (scopedParentId != null && scopedParentId.isNotEmpty)
-               ? scopedParentId
-               : null;
+       _scopedParentId = (scopedParentId != null && scopedParentId.isNotEmpty)
+           ? scopedParentId
+           : null;
 
   void setSeerrRepository(SeerrRepository repo) {
     _seerrRepository = repo;
@@ -195,7 +199,10 @@ class SearchViewModel extends ChangeNotifier {
       SearchResultGroup(title: l10n.seasons, itemTypes: const ['Season']),
       SearchResultGroup(title: l10n.episodes, itemTypes: const ['Episode']),
       SearchResultGroup(title: l10n.videos, itemTypes: const ['Video']),
-      SearchResultGroup(title: l10n.musicVideos, itemTypes: const ['MusicVideo']),
+      SearchResultGroup(
+        title: l10n.musicVideos,
+        itemTypes: const ['MusicVideo'],
+      ),
       SearchResultGroup(title: l10n.trailers, itemTypes: const ['Trailer']),
       SearchResultGroup(title: l10n.programs, itemTypes: const ['Program']),
       SearchResultGroup(
@@ -209,7 +216,10 @@ class SearchViewModel extends ChangeNotifier {
       ),
       SearchResultGroup(title: l10n.albums, itemTypes: const ['MusicAlbum']),
       SearchResultGroup(title: l10n.songs, itemTypes: const ['Audio']),
-      SearchResultGroup(title: l10n.photoAlbums, itemTypes: const ['PhotoAlbum']),
+      SearchResultGroup(
+        title: l10n.photoAlbums,
+        itemTypes: const ['PhotoAlbum'],
+      ),
       SearchResultGroup(title: l10n.photos, itemTypes: const ['Photo']),
       SearchResultGroup(title: l10n.collections, itemTypes: const ['BoxSet']),
       SearchResultGroup(title: l10n.people, itemTypes: const ['Person']),
@@ -260,12 +270,18 @@ class SearchViewModel extends ChangeNotifier {
   Future<void> _executeSearch(String query) async {
     if (query != _query) return;
     final run = ++_searchRun;
+    // A year or a kind in the query ("oldboy 2003", "série batman") orders
+    // the results rather than being searched as more words.
+    final intent = query.toLowerCase().startsWith('studio:')
+        ? SearchIntent(query)
+        : SearchIntent.parse(query);
+    final searchText = intent.text;
 
     try {
-        final activeGroups = _scopedParentId != null
+      final activeGroups = _scopedParentId != null
           ? _bookSearchGroups()
           : _searchGroups();
-      final seerrFuture = _fetchSeerrResults(query);
+      final seerrFuture = _fetchSeerrResults(searchText);
       final smartFuture = _fetchSmartResults(query);
       final gamesFuture = _scopedParentId != null
           ? Future.value(const <GameSearchResult>[])
@@ -276,7 +292,7 @@ class SearchViewModel extends ChangeNotifier {
               await Future.wait(
                 activeGroups.map((group) async {
                   final items = await _searchRepository.search(
-                    query,
+                    searchText,
                     includeItemTypes: group.itemTypes,
                     parentId: _scopedParentId,
                     limit: _resultLimit,
@@ -286,8 +302,8 @@ class SearchViewModel extends ChangeNotifier {
               ),
               Future.value(const <AggregatedItem>[]),
             )
-          : await _buildGroupedGlobalResults(query, activeGroups);
-      final seerr = await seerrFuture;
+          : await _buildGroupedGlobalResults(searchText, activeGroups);
+      final seerr = rankRequestResults(await seerrFuture, intent);
       final games = await gamesFuture;
 
       // With nothing else to show, the results wait for smart search and
@@ -306,7 +322,10 @@ class SearchViewModel extends ChangeNotifier {
 
       if (run != _searchRun || query != _query) return;
 
-      _results = _withPeople(groups, people ?? const []);
+      _results = _withPeople(
+        rankLibraryGroups(groups, intent),
+        people ?? const [],
+      );
       _seerrResults = seerr;
       _gameResults = games;
       if (smart != null || _smartQuery != query) {
@@ -327,7 +346,7 @@ class SearchViewModel extends ChangeNotifier {
         unawaited(
           peopleFuture.then((found) {
             if (found.isEmpty || run != _searchRun || query != _query) return;
-            _results = _withPeople(groups, found);
+            _results = _withPeople(rankLibraryGroups(groups, intent), found);
             notifyListeners();
           }),
         );
@@ -351,7 +370,10 @@ class SearchViewModel extends ChangeNotifier {
     // instead of looking the servers up again.
     final sessions = await _multiServerRepository?.getLoggedInServers();
     _serverNames = sessions != null && sessions.length > 1
-        ? {for (final session in sessions) session.server.id: session.server.name}
+        ? {
+            for (final session in sessions)
+              session.server.id: session.server.name,
+          }
         : const {};
     final peopleFuture = _searchEachServer(
       (repository) => repository
@@ -426,7 +448,9 @@ class SearchViewModel extends ChangeNotifier {
 
   /// Takes one result from each server in turn, so every server keeps its own
   /// ranking and none crowds the others out of a capped group.
-  static List<AggregatedItem> _interleave(List<List<AggregatedItem>> perServer) {
+  static List<AggregatedItem> _interleave(
+    List<List<AggregatedItem>> perServer,
+  ) {
     final longest = perServer.fold(0, (most, items) => max(most, items.length));
     return [
       for (var i = 0; i < longest; i++)
@@ -549,3 +573,46 @@ class SearchViewModel extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// Request results by title, then the query's hints, then votes, so the
+/// original Oldboy comes before the remake and the 2022 Batman before the
+/// 1966 series.
+List<SeerrDiscoverItem> rankRequestResults(
+  List<SeerrDiscoverItem> items,
+  SearchIntent intent,
+) => rankBy(
+  items,
+  (item) => requestScore(
+    titles: [item.title ?? item.name, item.originalTitle, item.originalName],
+    mediaType: item.mediaType,
+    date: item.releaseDate ?? item.firstAirDate,
+    voteCount: item.voteCount,
+    genreIds: item.genreIds,
+    originalLanguage: item.originalLanguage,
+    intent: intent,
+  ),
+);
+
+/// Library rows keep the server's order inside each title tier, with the
+/// titles that match the query ahead of the ones found through the overview.
+List<SearchResultGroup> rankLibraryGroups(
+  List<SearchResultGroup> groups,
+  SearchIntent intent,
+) => [
+  for (final group in groups)
+    group.copyWith(
+      items: rankBy(group.items, (item) {
+        var score =
+            bestTitleTier([
+              item.name,
+              item.rawData['OriginalTitle'] as String?,
+              item.sortName,
+            ], intent.text) *
+            10.0;
+        if (intent.year != null && item.productionYear == intent.year) {
+          score += 15;
+        }
+        return score;
+      }),
+    ),
+];
