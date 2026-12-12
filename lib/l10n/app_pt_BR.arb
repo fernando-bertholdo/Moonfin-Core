@@ -10631,7 +10631,7 @@
     "@watchlist": {
         "description": "Details screen button adding the title to the Seerr watchlist"
     },
-    "onWatchlist": "Na lista de interesse",
+    "onWatchlist": "Na Minha lista",
     "@onWatchlist": {
         "description": "Details screen button label when the title is already on the Seerr watchlist"
     },
@@ -12029,15 +12029,15 @@
     "transcodeInterlacedVideoNotSupported": "Vídeo entrelaçado não compatível",
     "transcodeSecondaryAudioNotSupported": "Áudio secundário não compatível",
     "transcodeDirectPlayError": "Erro durante a reprodução direta",
-    "addToWatchlist": "Adicionar à lista de interesse",
+    "addToWatchlist": "Adicionar à Minha lista",
     "@addToWatchlist": {
         "description": "Button label to add media to the user's Seerr watchlist"
     },
-    "removeFromWatchlist": "Remover da lista de interesse",
+    "removeFromWatchlist": "Remover da Minha lista",
     "@removeFromWatchlist": {
         "description": "Button label to remove media from the user's Seerr watchlist"
     },
-    "watchlistUpdateFailed": "Falha ao atualizar a lista de interesse",
+    "watchlistUpdateFailed": "Falha ao atualizar a Minha lista",
     "@watchlistUpdateFailed": {
         "description": "Snackbar shown when adding/removing a Seerr watchlist item fails"
     },

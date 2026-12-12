@@ -423,7 +423,8 @@ class FavoritesViewModel extends ChangeNotifier {
       id: item.id.toString(),
       serverId: 'seerr',
       rawData: {
-        'Name': item.displayTitle,
+        // Fork: our Letterboxd sync stores HTML-escaped titles.
+        'Name': _unescape(item.displayTitle),
         'Type': item.mediaType == 'tv' ? 'Series' : 'Movie',
         'Overview': item.overview ?? '',
         'PosterPath': item.posterPath ?? '',
@@ -557,6 +558,14 @@ class FavoritesViewModel extends ChangeNotifier {
 
   static String _requestCardKey(AggregatedItem card) =>
       '${card.rawData['SeerrMediaType'] ?? ''}:${card.id}';
+
+  static String _unescape(String value) => value
+      .replaceAll('&#039;', "'")
+      .replaceAll('&#39;', "'")
+      .replaceAll('&quot;', '"')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&amp;', '&');
 
   static String? _text(String? value) =>
       value == null || value.isEmpty ? null : value;

@@ -671,64 +671,74 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     _spotlightMaxExtent = delegate.maxExtent;
     _spotlightMinExtent = delegate.minExtent;
 
+    // Unlike the full favorites screen, the Watchlist sits under the app's
+    // navigation, which its spotlight leaves room for.
     return Scaffold(
       backgroundColor: _navyBackground,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final header = SliverPersistentHeader(
-            pinned: true,
-            delegate: delegate,
-          );
-          Widget fill(Widget child) =>
-              SliverFillRemaining(hasScrollBody: false, child: child);
-          final body = switch (_vm.state) {
-            FavoritesState.loading => fill(
-              SizedBox(
-                height: 420,
-                child: SkeletonLibraryGrid(
-                  cardWidth: _cardWidth(),
-                  aspectRatio: _gridBaseAspectRatio(),
+      body: NavigationLayout(
+        activeRoute: Destinations.watchlist,
+        pinTopToolbar: true,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final header = SliverPersistentHeader(
+              pinned: true,
+              delegate: delegate,
+            );
+            Widget fill(Widget child) =>
+                SliverFillRemaining(hasScrollBody: false, child: child);
+            final body = switch (_vm.state) {
+              FavoritesState.loading => fill(
+                SizedBox(
+                  height: 420,
+                  child: SkeletonLibraryGrid(
+                    cardWidth: _cardWidth(),
+                    aspectRatio: _gridBaseAspectRatio(),
+                  ),
                 ),
               ),
-            ),
-            FavoritesState.error => fill(
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _vm.isNetworkError
-                          ? AppLocalizations.of(context).unableToConnectToServer
-                          : describeError(
-                              _vm.error!,
-                              AppLocalizations.of(context),
-                            ),
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: _vm.load,
-                      child: Text(AppLocalizations.of(context).retry),
-                    ),
-                  ],
+              FavoritesState.error => fill(
+                Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _vm.isNetworkError
+                            ? AppLocalizations.of(context)
+                                  .unableToConnectToServer
+                            : describeError(
+                                _vm.error!,
+                                AppLocalizations.of(context),
+                              ),
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                      const SizedBox(height: 16),
+                      ElevatedButton(
+                        onPressed: _vm.load,
+                        child: Text(AppLocalizations.of(context).retry),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            FavoritesState.ready when items.isEmpty => fill(
-              Center(
-                child: Text(
-                  AppLocalizations.of(context).watchlistEmpty,
-                  style: const TextStyle(color: Colors.white70),
+              FavoritesState.ready when items.isEmpty => fill(
+                Center(
+                  child: Text(
+                    AppLocalizations.of(context).watchlistEmpty,
+                    style: const TextStyle(color: Colors.white70),
+                  ),
                 ),
               ),
-            ),
-            FavoritesState.ready => _spotlightGrid(items, constraints.maxWidth),
-          };
-          return CustomScrollView(
-            controller: _scrollController,
-            slivers: [header, body],
-          );
-        },
+              FavoritesState.ready => _spotlightGrid(
+                items,
+                constraints.maxWidth,
+              ),
+            };
+            return CustomScrollView(
+              controller: _scrollController,
+              slivers: [header, body],
+            );
+          },
+        ),
       ),
     );
   }
