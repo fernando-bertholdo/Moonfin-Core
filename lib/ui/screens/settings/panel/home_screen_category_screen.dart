@@ -353,6 +353,21 @@ class _HomeScreenCategoryScreenState extends State<_HomeScreenCategoryScreen> {
                     setState(() {});
                   },
                 ),
+              if (rowsStyle == HomeRowsStyle.v2 && !isMobileUi)
+                SwitchPreferenceTile(
+                  preference: UserPreferences.homePeekCards,
+                  title: l10n.homePeekCards,
+                  subtitle: l10n.homePeekCardsDescription,
+                  icon: Icons.open_in_full,
+                  onChanged: _pushPersonalizationSync,
+                ),
+              SwitchPreferenceTile(
+                preference: UserPreferences.homeArrivalBadges,
+                title: l10n.homeArrivalBadges,
+                subtitle: l10n.homeArrivalBadgesDescription,
+                icon: Icons.fiber_new,
+                onChanged: _pushPersonalizationSync,
+              ),
               if (isMobileUi)
                 SwitchPreferenceTile(
                   preference: UserPreferences.homeBackdropEnabled,

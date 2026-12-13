@@ -148,6 +148,8 @@ void main() {
     'homeBackdropStyle',
     'homeImageTypeContinueWatching',
     'homeImageUseSeriesImage',
+    'homeArrivalBadges',
+    'homePeekCards',
     'homeRowInfoOverlay',
     'homeRowsImageType',
     'homeRowsImageTypeOverride',

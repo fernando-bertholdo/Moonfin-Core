@@ -824,6 +824,7 @@ class SeerrMediaInfo {
   final List<SeerrSeasonAvailability>? seasons;
   final String? jellyfinMediaId;
   final String? jellyfinMediaId4k;
+  final String? mediaAddedAt;
 
   const SeerrMediaInfo({
     this.id,
@@ -837,6 +838,7 @@ class SeerrMediaInfo {
     this.seasons,
     this.jellyfinMediaId,
     this.jellyfinMediaId4k,
+    this.mediaAddedAt,
   });
 
   factory SeerrMediaInfo.fromJson(Map<String, dynamic> json) =>

@@ -13947,5 +13947,13 @@
   "searchToRequest": "Para pedir",
   "searchOtherVersions": "{count, plural, =1{+1 versão} other{+{count} versões}}",
   "searchDecadeFilter": "Anos {decade}",
-  "searchAnimeFilter": "Anime"
+  "searchAnimeFilter": "Anime",
+  "homePeekCards": "Prévia nos cards",
+  "homePeekCardsDescription": "Ao parar num card, ele mostra fotos de cena do título, e Enter ou um clique abre os detalhes embaixo da fileira",
+  "homePeekFullPage": "Página completa",
+  "homePeekBackToRow": "voltar para a fileira",
+  "homePeekNextRow": "próxima fileira",
+  "homeArrivalNew": "Novo",
+  "homeArrivalBadges": "Novidades na Minha lista",
+  "homeArrivalBadgesDescription": "Marca os títulos da sua lista que ficaram disponíveis desde a sua última visita neste aparelho"
 }

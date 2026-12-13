@@ -310,6 +310,8 @@ final List<SyncedField> syncedFields = <SyncedField>[
   SyncedField('glassQuality', UserPreferences.glassQuality, SyncCodec.enumName, enumValues: prefs.GlassQualityMode.values),
   SyncedField('groupItemsIntoCollections', UserPreferences.groupItemsIntoCollections, SyncCodec.boolean),
   SyncedField('hideBackdropsInLibraries', UserPreferences.hideBackdropsInLibraries, SyncCodec.boolean),
+  SyncedField('homeArrivalBadges', UserPreferences.homeArrivalBadges, SyncCodec.boolean),
+  SyncedField('homePeekCards', UserPreferences.homePeekCards, SyncCodec.boolean),
   SyncedField('homeRowInfoOverlay', UserPreferences.homeRowInfoOverlay, SyncCodec.boolean),
   SyncedField('imdbLowestRatedMoviesEnabled', UserPreferences.imdbLowestRatedMoviesEnabled, SyncCodec.boolean),
   SyncedField('imdbMostPopularMoviesEnabled', UserPreferences.imdbMostPopularMoviesEnabled, SyncCodec.boolean),

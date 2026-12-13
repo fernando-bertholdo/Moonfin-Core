@@ -99,6 +99,9 @@ import '../../util/home_row_title_localizer.dart';
 import '../../../util/game_library.dart';
 import '../../../util/overview_text.dart';
 import 'home_backdrop.dart';
+import 'home_arrivals.dart';
+import 'home_peek_drawer.dart';
+import 'home_peek_stills.dart';
 import 'home_row_card_image.dart';
 import 'home_row_prefetch.dart';
 import 'home_row_shift.dart';
@@ -772,6 +775,12 @@ class _ContentRowsState extends State<_ContentRows>
     milliseconds: 200,
   );
   final _scrollController = ScrollController();
+
+  // Peek cards: the still each grown card shows now, and the open drawer.
+  final _homeStackKey = GlobalKey(debugLabel: 'home_rows_stack');
+  final Map<String, String> _peekStillByKey = {};
+  final ValueNotifier<_PeekDrawerData?> _peekDrawerNotifier =
+      ValueNotifier(null);
   final _mediaBarFocusNode = FocusNode(debugLabel: 'home_media_bar_focus');
   // Holds focus while Back scrolls up to a top row that isn't built yet.
   // Focusable only for that, so the scope's focus history never falls back to
@@ -1304,6 +1313,7 @@ class _ContentRowsState extends State<_ContentRows>
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleGlobalHardwareKey);
     _scrollController.addListener(_onScroll);
+    _scrollController.addListener(_closePeekDrawerOnScroll);
     WidgetsBinding.instance.addObserver(this);
     if (PlatformDetection.isDesktop) {
       windowManager.addListener(this);
@@ -1495,6 +1505,8 @@ class _ContentRowsState extends State<_ContentRows>
     LeftSidebar.isFocusedNotifier.removeListener(_onGlobalFocusChanged);
     TopToolbar.isFocusedNotifier.removeListener(_onGlobalFocusChanged);
     _scrollController.removeListener(_onScroll);
+    _scrollController.removeListener(_closePeekDrawerOnScroll);
+    _peekDrawerNotifier.dispose();
     _scrollController.dispose();
     _scrollOffsetNotifier.dispose();
     _activeFocusedRowNotifier.dispose();
@@ -2487,6 +2499,213 @@ class _ContentRowsState extends State<_ContentRows>
 
   bool _isHomeRowsStyleV2() {
     return widget.prefs.get(UserPreferences.homeRowsStyle).usesModernCards;
+  }
+
+  /// Peek cards only run on desktop Modern rows, where a focused card already
+  /// grows wide enough to carry stills.
+  bool _peekCardsEnabled() =>
+      !PlatformDetection.useMobileUi &&
+      _isHomeRowsStyleV2() &&
+      widget.prefs.get(UserPreferences.homePeekCards);
+
+  static bool _peekableItem(AggregatedItem item) =>
+      item.serverId != 'seerr' &&
+      (item.type == 'Movie' || item.type == 'Series' || item.type == 'Episode');
+
+  /// Opens the details drawer under [row] for [item], in place of the item
+  /// page, and says whether it did. Rows with their own select action, cards
+  /// that play on select and outside items keep their usual behaviour.
+  bool _tryOpenPeekDrawer({
+    required HomeRow row,
+    required int rowIndex,
+    required List<HomeRow> rows,
+    required AggregatedItem item,
+    required String previewKey,
+    required String l10nRowTitle,
+  }) {
+    if (!_peekCardsEnabled() || !_peekableItem(item)) return false;
+    if (!isHomeRowModern(row, widget.prefs) ||
+        isHomeRowCarousel(row, widget.prefs) ||
+        row.isAudio ||
+        row.rowType == HomeRowType.libraryTiles ||
+        row.rowType == HomeRowType.libraryTilesSmall ||
+        row.rowType == HomeRowType.genres ||
+        row.rowType == HomeRowType.studios) {
+      return false;
+    }
+    if (_isContinueWatchingOrNextUp(row) &&
+        widget.prefs.get(UserPreferences.continueWatchingDefaultAction) ==
+            ContinueWatchingDefaultAction.play) {
+      return false;
+    }
+    final stackBox =
+        _homeStackKey.currentContext?.findRenderObject() as RenderBox?;
+    final rowBox = _rowContainerKey(rowIndex).currentContext?.findRenderObject()
+        as RenderBox?;
+    if (stackBox == null || rowBox == null || !rowBox.attached) return false;
+    final scale = _desktopUiScaleFactor();
+    final rowTopLeft = rowBox.localToGlobal(Offset.zero, ancestor: stackBox);
+    final top = rowTopLeft.dy + rowBox.size.height - 6 * scale;
+    final available = stackBox.size.height - top - 16 * scale;
+    final height = available.clamp(0.0, 440 * scale).toDouble();
+    if (height < 280 * scale) return false;
+    final imageApi = widget.viewModel.imageApiForServer(item.serverId);
+    final fallbackArt = carouselBackdropUrl(item, imageApi);
+    _finishSharedPreview(releaseResources: true);
+    _peekDrawerNotifier.value = _PeekDrawerData(
+      item: item,
+      row: row,
+      rowIndex: rowIndex,
+      rows: rows,
+      rowTitle: l10nRowTitle,
+      imageUrl: _peekStillByKey[previewKey] ?? fallbackArt,
+      returnFocus: FocusManager.instance.primaryFocus,
+      left: rowTopLeft.dx + _kHomeRowLabelInset,
+      top: top,
+      height: height,
+      scrollOffset:
+          _scrollController.hasClients ? _scrollController.offset : 0,
+    );
+    return true;
+  }
+
+  void _closePeekDrawer(PeekDrawerExit exit) {
+    final data = _peekDrawerNotifier.value;
+    if (data == null) return;
+    _peekDrawerNotifier.value = null;
+    if (exit == PeekDrawerExit.dismissed) return;
+    final focus = data.returnFocus;
+    if (focus != null && focus.context != null && focus.canRequestFocus) {
+      focus.requestFocus();
+    }
+    if (exit == PeekDrawerExit.down) {
+      unawaited(_focusAdjacentRowItem(data.rows, data.rowIndex, 1));
+    }
+  }
+
+  void _closePeekDrawerOnScroll() {
+    final data = _peekDrawerNotifier.value;
+    if (data == null || !_scrollController.hasClients) return;
+    if ((_scrollController.offset - data.scrollOffset).abs() > 2) {
+      _peekDrawerNotifier.value = null;
+    }
+  }
+
+  /// The stills a fully grown card cycles through, drawn over its own art and
+  /// under its badges. Nothing while the card grows, plays a preview or the
+  /// row is a Carousel, which has its own panel.
+  List<Widget> _peekStillsUnderlay({
+    required AggregatedItem item,
+    required String previewKey,
+    required double open,
+    required bool showPreviewVideo,
+    required bool isCarousel,
+  }) {
+    if (open < 0.999 || showPreviewVideo || isCarousel) return const [];
+    if (!_peekCardsEnabled()) return const [];
+    final targetId = peekStillsTargetId(item);
+    if (targetId == null) return const [];
+    final client = _clientForItem(item);
+    if (client == null) return const [];
+    return [
+      Positioned.fill(
+        child: PeekStillsLayer(
+          key: ValueKey('peek-stills-$previewKey'),
+          client: client,
+          itemId: targetId,
+          onStill: (url) {
+            if (url == null) {
+              _peekStillByKey.remove(previewKey);
+            } else {
+              _peekStillByKey[previewKey] = url;
+            }
+          },
+        ),
+      ),
+    ];
+  }
+
+  bool _focusIsInsideRow(FocusNode node, int rowIndex) {
+    final rowContext = _rowContainerKey(rowIndex).currentContext;
+    final nodeContext = node.context;
+    if (rowContext == null || nodeContext == null) return false;
+    var inside = false;
+    nodeContext.visitAncestorElements((element) {
+      if (identical(element, rowContext)) {
+        inside = true;
+        return false;
+      }
+      return true;
+    });
+    return inside;
+  }
+
+  Widget _buildPeekDrawerOverlay(BuildContext context) {
+    return ValueListenableBuilder<_PeekDrawerData?>(
+      valueListenable: _peekDrawerNotifier,
+      builder: (context, data, _) {
+        if (data == null) return const SizedBox.shrink();
+        final item = data.item;
+        return Positioned(
+          left: data.left,
+          right: 16 + MediaQuery.paddingOf(context).right,
+          top: data.top,
+          height: data.height,
+          child: Focus(
+            skipTraversal: true,
+            canRequestFocus: false,
+            onFocusChange: (has) {
+              if (!has && identical(_peekDrawerNotifier.value, data)) {
+                _peekDrawerNotifier.value = null;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (!mounted) return;
+                  final primary = FocusManager.instance.primaryFocus;
+                  final inRow = primary != null &&
+                      _focusIsInsideRow(primary, data.rowIndex);
+                  if (!inRow) {
+                    _onRowFocusTracked(data.rowIndex, false);
+                  }
+                });
+              }
+            },
+            child: TweenAnimationBuilder<double>(
+              key: ObjectKey(data),
+              tween: Tween(begin: 0, end: 1),
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              builder: (context, t, child) => Opacity(
+                opacity: t,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - t) * -12),
+                  child: child,
+                ),
+              ),
+              child: HomePeekDrawer(
+                item: item,
+                rowTitle: data.rowTitle,
+                imageUrl: data.imageUrl,
+                scale: _desktopUiScaleFactor(),
+                onPlay: () {
+                  _peekDrawerNotifier.value = null;
+                  context.push(
+                    Destinations.item(
+                      item.id,
+                      serverId: item.serverId,
+                      autoPlay: true,
+                    ),
+                  );
+                },
+                onOpen: () {
+                  _peekDrawerNotifier.value = null;
+                  _openItem(item);
+                },
+                onExit: _closePeekDrawer,
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   PosterSize _homePosterSize() => widget.prefs.get(UserPreferences.posterSize);
@@ -3976,6 +4195,11 @@ class _ContentRowsState extends State<_ContentRows>
       if (OverlaySheetController.hasOpenSheet || SettingsPanel.isOpenNotifier.value) {
         return;
       }
+      // The details drawer belongs to this row: the row stays the active one
+      // while focus is in it, so the media bar and chrome don't react.
+      if (_peekDrawerNotifier.value?.rowIndex == rowIndex) {
+        return;
+      }
       if (_activePreviewKey != null) {
         _finishSharedPreview();
       }
@@ -5102,6 +5326,7 @@ class _ContentRowsState extends State<_ContentRows>
         }
       },
       child: Stack(
+        key: _homeStackKey,
         children: [
         // Back's return to the top focuses this, and it drops d-pad presses
         // until the scroll lands.
@@ -5469,6 +5694,7 @@ class _ContentRowsState extends State<_ContentRows>
             return const SizedBox.shrink();
           },
         ),
+        _buildPeekDrawerOverlay(context),
       ],
     ),
   );
@@ -5943,6 +6169,12 @@ class _ContentRowsState extends State<_ContentRows>
       row.items,
     );
     final isSeerrRowOverride = isSeerrFilterRow(row);
+    final marksArrivals = row.id == 'seerr_watchlist' &&
+        prefs.get(UserPreferences.homeArrivalBadges) &&
+        !prefs.get(UserPreferences.kidsModeEnabled);
+    final arrivalsSince = marksArrivals ? HomeArrivals.since(prefs) : null;
+    final openedArrivals =
+        arrivalsSince != null ? HomeArrivals.opened(prefs) : const <String>{};
     final isRowsV2 = isHomeRowModern(row, prefs);
     final isCarousel = isHomeRowCarousel(row, prefs);
     final isModernMyMediaStatic = isHomeRowModernMyMediaStatic(row, prefs);
@@ -6175,6 +6407,17 @@ class _ContentRowsState extends State<_ContentRows>
           );
         },
         onTap: (_, item) {
+          if (!identical(item, _seeAllItem) &&
+              _tryOpenPeekDrawer(
+                row: row,
+                rowIndex: rowIndex,
+                rows: rows,
+                item: item,
+                previewKey: _previewKeyFor(item, rowIndex),
+                l10nRowTitle: _localizedRowTitle(row, l10n),
+              )) {
+            return;
+          }
           _finishSharedPreview(releaseResources: true);
           if (identical(item, _seeAllItem)) {
             unawaited(_openSeeAll(row));
@@ -6437,8 +6680,29 @@ class _ContentRowsState extends State<_ContentRows>
                         ? _buildWatchingNowOverlays(item, l10n)
                         : (isSeerrGenreCard
                             ? [Positioned.fill(child: SeerrGenreLabel(name: item.name))]
-                            : mergedServerCountOverlays(context, item)),
+                            : [
+                                ...mergedServerCountOverlays(context, item),
+                                if (HomeArrivals.isArrival(
+                                  item,
+                                  arrivalsSince,
+                                  openedArrivals,
+                                ))
+                                  Positioned(
+                                    top: 8,
+                                    left: 8,
+                                    child: _ArrivalBadge(label: l10n.homeArrivalNew),
+                                  ),
+                              ]),
                     imageUnderlays: [
+                      ..._peekStillsUnderlay(
+                        item: item,
+                        previewKey: previewKey,
+                        open: glide != null && canUseExpandedV2Card
+                            ? v2Open
+                            : 0,
+                        showPreviewVideo: showPreviewVideo,
+                        isCarousel: isCarousel,
+                      ),
                       if (glide != null &&
                           canUseExpandedV2Card &&
                           v2PosterUrl != null &&
@@ -6546,6 +6810,16 @@ class _ContentRowsState extends State<_ContentRows>
                         return;
                       }
 
+                      if (_tryOpenPeekDrawer(
+                        row: row,
+                        rowIndex: rowIndex,
+                        rows: rows,
+                        item: item,
+                        previewKey: previewKey,
+                        l10nRowTitle: _localizedRowTitle(row, l10n),
+                      )) {
+                        return;
+                      }
                       if (isRowsV2) _v2Expansion.clearPointer();
                       _finishSharedPreview(releaseResources: true);
                       navigateToItem();
@@ -7093,6 +7367,7 @@ class _ContentRowsState extends State<_ContentRows>
   }
 
   static void _navigateToSeerrItem(BuildContext context, AggregatedItem item) {
+    HomeArrivals.markOpened(GetIt.instance<UserPreferences>(), item);
     final shortcut = SeerrShortcut.fromName(
       item.rawData['SeerrShortcut'] as String?,
     );
@@ -7633,4 +7908,61 @@ class _PointerFriendlyScrollActivity extends DrivenScrollActivity {
 
   @override
   bool get shouldIgnorePointer => false;
+}
+
+/// The open details drawer: what it shows and where it sits in the rows'
+/// stack, plus the card focus goes back to.
+class _PeekDrawerData {
+  const _PeekDrawerData({
+    required this.item,
+    required this.row,
+    required this.rowIndex,
+    required this.rows,
+    required this.rowTitle,
+    required this.imageUrl,
+    required this.returnFocus,
+    required this.left,
+    required this.top,
+    required this.height,
+    required this.scrollOffset,
+  });
+
+  final AggregatedItem item;
+  final HomeRow row;
+  final int rowIndex;
+  final List<HomeRow> rows;
+  final String rowTitle;
+  final String? imageUrl;
+  final FocusNode? returnFocus;
+  final double left;
+  final double top;
+  final double height;
+  final double scrollOffset;
+}
+
+/// The green "New" pill on a watchlist card that became available since the
+/// last visit.
+class _ArrivalBadge extends StatelessWidget {
+  const _ArrivalBadge({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFF3ECF8E),
+        borderRadius: BorderRadius.circular(999),
+        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 6)],
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Color(0xFF06261A),
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
 }

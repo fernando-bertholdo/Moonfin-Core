@@ -3214,6 +3214,7 @@ class HomeViewModel extends ChangeNotifier {
               ),
               'SeerrMediaType': item.mediaType,
               'SeerrStatus': item.mediaInfo?.status,
+              'SeerrMediaAddedAt': ?item.mediaInfo?.mediaAddedAt,
               'CommunityRating': item.voteAverage,
               'Popularity': item.popularity,
             },
