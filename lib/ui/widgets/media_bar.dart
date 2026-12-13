@@ -5,6 +5,7 @@ import 'package:moonfin/ui/widgets/top_toolbar.dart';
 
 import 'offline_aware_image.dart';
 import 'mediabar/f_hero_info.dart';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -80,6 +81,19 @@ class MediaBar extends StatefulWidget {
   /// Fork (Home F): TMDB ids of watchlist titles that arrived since the last
   /// visit, published by Home's Minha lista row, so the hero can say "Chegou".
   static final arrivedTmdbIds = ValueNotifier<Set<String>>(const {});
+
+  /// Fork (Home F): on desktop, peek cards bring their own hero, which takes
+  /// the place of the default bar and of the short banner. Other styles,
+  /// picked on purpose, stay as they are.
+  static bool fHeroTakesOver(UserPreferences prefs) {
+    if (PlatformDetection.useMobileUi) return false;
+    if (!prefs.get(UserPreferences.homePeekCards)) return false;
+    final mode = UserPreferences.normalizeMediaBarMode(
+      prefs.get(UserPreferences.mediaBarMode),
+    );
+    return mode == UserPreferences.mediaBarModeMoonfin ||
+        mode == UserPreferences.mediaBarModeBanner;
+  }
 
   /// The decode width of the backdrop layer, shared by the widget and every
   /// precache of a neighbouring slide. Built from the screen rather than the
@@ -228,6 +242,7 @@ class _MediaBarState extends State<MediaBar>
       });
     }
   }
+
   bool _mainPlaybackActive = false;
   bool _trailerUsingMedia3 = false;
   String? _activeYouTubeVideoId;
@@ -316,8 +331,9 @@ class _MediaBarState extends State<MediaBar>
     );
     _isHomeRouteActive = _isHomeRouteCurrent();
     appRouter.routerDelegate.addListener(_syncHomeRouteActive);
-    PlayerRouteObserver.instance.isPlayerActive
-        .addListener(_onPlayerRouteChanged);
+    PlayerRouteObserver.instance.isPlayerActive.addListener(
+      _onPlayerRouteChanged,
+    );
     widget.viewModel.addListener(_onStateChanged);
     widget.prefs.addListener(_onPrefsChanged);
     _screensaverController.visible.addListener(_onScreensaverVisibleChanged);
@@ -404,8 +420,9 @@ class _MediaBarState extends State<MediaBar>
     _screensaverController.visible.removeListener(_onScreensaverVisibleChanged);
     WidgetsBinding.instance.removeObserver(this);
     appRouter.routerDelegate.removeListener(_syncHomeRouteActive);
-    PlayerRouteObserver.instance.isPlayerActive
-        .removeListener(_onPlayerRouteChanged);
+    PlayerRouteObserver.instance.isPlayerActive.removeListener(
+      _onPlayerRouteChanged,
+    );
     super.dispose();
   }
 
@@ -1146,9 +1163,8 @@ class _MediaBarState extends State<MediaBar>
             break;
           }
           if (!webOnly) {
-            final stream = await YouTubeStreamResolver.resolveFromUrl(
-              url,
-            ).timeout(_trailerResolveTimeout, onTimeout: () => null);
+            final stream = await YouTubeStreamResolver.resolveFromUrl(url)
+                .timeout(_trailerResolveTimeout, onTimeout: () => null);
             streamUrl = stream?.url;
             if (streamUrl != null) {
               useYouTubeHeaders = true;
@@ -1217,7 +1233,9 @@ class _MediaBarState extends State<MediaBar>
           if (!mounted || resolveId != _trailerResolveId) return;
         }
         await _media3TrailerBackend!.setVolume(0);
-        await _media3TrailerBackend.configureSubtitleStyle(verticalOffset: 0.15);
+        await _media3TrailerBackend.configureSubtitleStyle(
+          verticalOffset: 0.15,
+        );
         if (!mounted || resolveId != _trailerResolveId) return;
 
         final payload = <String, dynamic>{
@@ -1912,32 +1930,30 @@ class _MediaBarState extends State<MediaBar>
     final useGalleryStyle = mode == UserPreferences.mediaBarModeGallery;
     final useAyaStyle = mode == UserPreferences.mediaBarModeAya;
     // Fork (Home F): the peek cards' own hero replaces the default bar.
-    final useFHero = mode == UserPreferences.mediaBarModeMoonfin &&
-        widget.prefs.get(UserPreferences.homePeekCards) &&
-        !PlatformDetection.useMobileUi;
+    final useFHero = MediaBar.fHeroTakesOver(widget.prefs);
     _publishFeaturedSlide(
-      state is MediaBarReady ? state.items.elementAtOrNull(_currentIndex) : null,
+      state is MediaBarReady
+          ? state.items.elementAtOrNull(_currentIndex)
+          : null,
     );
 
     return switch (state) {
       MediaBarLoading() => _wrapStatusFocus(
-          SizedBox(
-            height: widget.height,
-            child: const Center(
-              child: CircularProgressIndicator(),
-            ),
-          ),
+        SizedBox(
+          height: widget.height,
+          child: const Center(child: CircularProgressIndicator()),
         ),
+      ),
       MediaBarDisabled() => const SizedBox.shrink(),
       MediaBarError(:final error) => _wrapStatusFocus(
-          _buildStatusPanel(
-            context,
-            title: l10n.mediaBarError,
-            detail: describeError(error, l10n),
-            showRetry: true,
-          ),
-          onSelect: () => widget.viewModel.load(context: context, force: true),
+        _buildStatusPanel(
+          context,
+          title: l10n.mediaBarError,
+          detail: describeError(error, l10n),
+          showRetry: true,
         ),
+        onSelect: () => widget.viewModel.load(context: context, force: true),
+      ),
       MediaBarReady(items: final items) =>
         items.isEmpty
             ? const SizedBox.shrink()
@@ -2008,9 +2024,8 @@ class _MediaBarState extends State<MediaBar>
                     children: [
                       Text(
                         title,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: AppColorScheme.onSurface,
-                        ),
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(color: AppColorScheme.onSurface),
                       ),
                       if (detail != null && detail.isNotEmpty)
                         Text(
@@ -2068,7 +2083,8 @@ class _MediaBarState extends State<MediaBar>
     // logo moves below them instead of sharing the bar's row.
     final logoBelowBar =
         !isMobile &&
-        widget.prefs.get(UserPreferences.navbarPosition) == NavbarPosition.top &&
+        widget.prefs.get(UserPreferences.navbarPosition) ==
+            NavbarPosition.top &&
         widget.prefs.get(UserPreferences.topNavbarStyle) !=
             TopNavbarStyle.classic;
     final hasVisibleTrailerVideo =
@@ -2122,7 +2138,9 @@ class _MediaBarState extends State<MediaBar>
                     Positioned(
                       top:
                           MediaQuery.of(context).padding.top +
-                          (logoBelowBar ? TopToolbar.heightFor(context) + 6 : 56),
+                          (logoBelowBar
+                              ? TopToolbar.heightFor(context) + 6
+                              : 56),
                       left: logoLeftInset,
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 300),
@@ -2147,9 +2165,7 @@ class _MediaBarState extends State<MediaBar>
                                 constraints: const BoxConstraints(
                                   maxWidth: MediaBar.logoBoxWidth * 1.6,
                                 ),
-                                child: MediaBarNewReleaseLine(
-                                  release: release,
-                                ),
+                                child: MediaBarNewReleaseLine(release: release),
                               ),
                             ],
                           ],
@@ -2218,7 +2234,8 @@ class _MediaBarState extends State<MediaBar>
                                   currentItem.itemId,
                                 ),
                                 enableAdditionalRatings: widget.prefs.get(
-                                  UserPreferences.mediaBarEnableAdditionalRatings,
+                                  UserPreferences
+                                      .mediaBarEnableAdditionalRatings,
                                 ),
                                 enabledRatings: widget.prefs.get(
                                   UserPreferences.mediaBarEnabledRatings,
@@ -2302,7 +2319,12 @@ class _MediaBarState extends State<MediaBar>
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        colors: [bg, Color(0xE60E1014), Color(0x660E1014), Color(0x000E1014)],
+                        colors: [
+                          bg,
+                          Color(0xE60E1014),
+                          Color(0x660E1014),
+                          Color(0x000E1014),
+                        ],
                         stops: [0.0, 0.26, 0.55, 0.8],
                       ),
                     ),
@@ -2332,17 +2354,27 @@ class _MediaBarState extends State<MediaBar>
                       child: FHeroInfo(
                         key: ValueKey('f_${currentItem.itemId}'),
                         item: currentItem,
-                        arrived: currentItem.tmdbId != null &&
+                        arrived:
+                            currentItem.tmdbId != null &&
                             arrived.contains(currentItem.tmdbId),
                         focused: widget.focusNode?.hasFocus ?? false,
                         dots: items.length > 5 ? 5 : items.length,
-                        activeDot: FHeroInfo.activeDotFor(_currentIndex, items.length),
+                        activeDot: FHeroInfo.activeDotFor(
+                          _currentIndex,
+                          items.length,
+                        ),
                         title: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 620, maxHeight: 150),
+                          constraints: const BoxConstraints(
+                            maxWidth: 620,
+                            maxHeight: 150,
+                          ),
                           child: SizedBox(
                             width: 620,
                             height: currentItem.logoUrl != null ? 150 : 96,
-                            child: _buildLogoWithShadow(currentItem.logoUrl, currentItem.title),
+                            child: _buildLogoWithShadow(
+                              currentItem.logoUrl,
+                              currentItem.title,
+                            ),
                           ),
                         ),
                         onPlay: () => _navigateToItemAndPlay(context, items),
@@ -2571,10 +2603,7 @@ class _MediaBarState extends State<MediaBar>
   /// either end with the same button kept, as the original's keys do. A
   /// docked left nav takes Left from Info on any slide, so it's never more
   /// than three presses away.
-  KeyEventResult _handleMakdKey(
-    KeyEvent event,
-    List<MediaBarSlideItem> items,
-  ) {
+  KeyEventResult _handleMakdKey(KeyEvent event, List<MediaBarSlideItem> items) {
     final key = event.logicalKey;
     final item = items.elementAtOrNull(_currentIndex);
     final buttons = item == null ? const <MakdButton>[] : makdButtonsFor(item);
@@ -3136,8 +3165,7 @@ class _MediaBarState extends State<MediaBar>
                   ? Media3VideoView(
                       fill: Colors.transparent,
                       role: 'preview',
-                      onPlatformViewCreated: (id) =>
-                          _media3PlatformViewId = id,
+                      onPlatformViewCreated: (id) => _media3PlatformViewId = id,
                     )
                   : _trailerUsingAppleTv
                   ? FittedBox(
@@ -3366,9 +3394,10 @@ class _KenBurnsImageState extends State<_KenBurnsImage>
     super.initState();
     _controller = AnimationController(vsync: this, duration: widget.duration)
       ..forward();
-    _scale = Tween<double>(begin: 1.0, end: 1.1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-    );
+    _scale = Tween<double>(
+      begin: 1.0,
+      end: 1.1,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut));
   }
 
   @override

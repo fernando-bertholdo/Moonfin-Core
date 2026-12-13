@@ -3034,7 +3034,9 @@ class _ContentRowsState extends State<_ContentRows>
     final mode = UserPreferences.normalizeMediaBarMode(
       widget.prefs.get(UserPreferences.mediaBarMode),
     );
-    return mode == UserPreferences.mediaBarModeBanner;
+    // Fork (Home F): the F hero takes the banner's place.
+    return mode == UserPreferences.mediaBarModeBanner &&
+        !MediaBar.fHeroTakesOver(widget.prefs);
   }
 
   bool _isAyaMode() {

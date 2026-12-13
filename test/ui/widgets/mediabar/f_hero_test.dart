@@ -117,6 +117,27 @@ void main() {
     await unmount(tester);
   });
 
+  testWidgets('the F hero also takes the short banner\'s place', (
+    tester,
+  ) async {
+    await prefs.set(
+      UserPreferences.mediaBarMode,
+      UserPreferences.mediaBarModeBanner,
+    );
+    expect(MediaBar.fHeroTakesOver(prefs), isTrue);
+    await pumpBar(tester);
+    expect(find.byType(FHeroInfo), findsOneWidget);
+    await unmount(tester);
+  });
+
+  test('styles picked on purpose keep their own bar', () async {
+    await prefs.set(
+      UserPreferences.mediaBarMode,
+      UserPreferences.mediaBarModeMakd,
+    );
+    expect(MediaBar.fHeroTakesOver(prefs), isFalse);
+  });
+
   testWidgets('without peek cards the default bar stays', (tester) async {
     await prefs.set(UserPreferences.homePeekCards, false);
     await pumpBar(tester);
