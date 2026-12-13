@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:moonfin/ui/widgets/top_toolbar.dart';
 
 import 'offline_aware_image.dart';
+import 'mediabar/f_hero_info.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -75,6 +76,10 @@ List<Shadow> get _textShadows => [
 class MediaBar extends StatefulWidget {
   /// The slide on screen, for the Mosaic sidebar's Home tile.
   static final featuredSlide = ValueNotifier<MediaBarSlideItem?>(null);
+
+  /// Fork (Home F): TMDB ids of watchlist titles that arrived since the last
+  /// visit, published by Home's Minha lista row, so the hero can say "Chegou".
+  static final arrivedTmdbIds = ValueNotifier<Set<String>>(const {});
 
   /// The decode width of the backdrop layer, shared by the widget and every
   /// precache of a neighbouring slide. Built from the screen rather than the
@@ -1906,6 +1911,10 @@ class _MediaBarState extends State<MediaBar>
     final useBookshelfStyle = mode == UserPreferences.mediaBarModeBookshelf;
     final useGalleryStyle = mode == UserPreferences.mediaBarModeGallery;
     final useAyaStyle = mode == UserPreferences.mediaBarModeAya;
+    // Fork (Home F): the peek cards' own hero replaces the default bar.
+    final useFHero = mode == UserPreferences.mediaBarModeMoonfin &&
+        widget.prefs.get(UserPreferences.homePeekCards) &&
+        !PlatformDetection.useMobileUi;
     _publishFeaturedSlide(
       state is MediaBarReady ? state.items.elementAtOrNull(_currentIndex) : null,
     );
@@ -1932,6 +1941,8 @@ class _MediaBarState extends State<MediaBar>
       MediaBarReady(items: final items) =>
         items.isEmpty
             ? const SizedBox.shrink()
+            : useFHero
+            ? _buildFSlideshow(context, items)
             : (useAyaStyle
                   ? _buildAyaSlideshow(context, items)
                   : (useGalleryStyle
@@ -2238,6 +2249,109 @@ class _MediaBarState extends State<MediaBar>
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Fork (Home F): the picture fills the bar and the words sit straight on
+  /// it at the bottom left, over a shade that melts into the rows. No info
+  /// panel, no arrows; the dots sit under the buttons.
+  Widget _buildFSlideshow(BuildContext context, List<MediaBarSlideItem> items) {
+    final currentItem = items.elementAtOrNull(_currentIndex);
+    final hasLeftSidebar =
+        widget.prefs.get(UserPreferences.navbarPosition) == NavbarPosition.left;
+    final left = hasLeftSidebar ? 128.0 : 64.0;
+    const bg = Color(0xFF0E1014);
+    final hasVisibleTrailerVideo =
+        (_activeYouTubeVideoId != null ||
+            _activeWebTrailerUrl != null ||
+            _trailerUsingMedia3 ||
+            _trailerController != null) &&
+        _trailerVideoOpacity > 0;
+
+    return MouseRegion(
+      onEnter: (_) => _setPaused(true),
+      onExit: (_) => _setPaused(false),
+      child: Focus(
+        focusNode: widget.focusNode,
+        skipTraversal: true,
+        onFocusChange: _handleFocusChange,
+        onKeyEvent: (node, event) => _handleKeyEvent(event, items),
+        child: SizedBox(
+          height: widget.height,
+          width: double.infinity,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedOpacity(
+                opacity: hasVisibleTrailerVideo ? 0 : 1,
+                duration: const Duration(milliseconds: 250),
+                child: _fadeBackdropBottom(
+                  _BackdropLayer(
+                    items: items,
+                    currentIndex: _currentIndex,
+                    alignment: const Alignment(0.3, -0.4),
+                  ),
+                ),
+              ),
+              ..._buildVideoOverlays(allowPersistentMedia3: true),
+              if (!hasVisibleTrailerVideo)
+                const IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [bg, Color(0xE60E1014), Color(0x660E1014), Color(0x000E1014)],
+                        stops: [0.0, 0.26, 0.55, 0.8],
+                      ),
+                    ),
+                  ),
+                ),
+              if (!hasVisibleTrailerVideo)
+                const IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [bg, Color(0xD90E1014), Color(0x000E1014)],
+                        stops: [0.0, 0.3, 0.58],
+                      ),
+                    ),
+                  ),
+                ),
+              if (currentItem != null)
+                ValueListenableBuilder<Set<String>>(
+                  valueListenable: MediaBar.arrivedTmdbIds,
+                  builder: (context, arrived, _) => Positioned(
+                    left: left,
+                    bottom: widget.rowPeek + 40,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      child: FHeroInfo(
+                        key: ValueKey('f_${currentItem.itemId}'),
+                        item: currentItem,
+                        arrived: currentItem.tmdbId != null &&
+                            arrived.contains(currentItem.tmdbId),
+                        focused: widget.focusNode?.hasFocus ?? false,
+                        dots: items.length > 5 ? 5 : items.length,
+                        activeDot: FHeroInfo.activeDotFor(_currentIndex, items.length),
+                        title: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 620, maxHeight: 150),
+                          child: SizedBox(
+                            width: 620,
+                            height: currentItem.logoUrl != null ? 150 : 96,
+                            child: _buildLogoWithShadow(currentItem.logoUrl, currentItem.title),
+                          ),
+                        ),
+                        onPlay: () => _navigateToItemAndPlay(context, items),
+                        onMoreInfo: () => _navigateToItem(context, items),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

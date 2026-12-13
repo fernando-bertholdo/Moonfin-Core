@@ -1,0 +1,139 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
+import 'package:jellyfin_preference/jellyfin_preference.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:moonfin/data/models/media_bar_slide_item.dart';
+import 'package:moonfin/data/models/media_bar_state.dart';
+import 'package:moonfin/data/services/background_service.dart';
+import 'package:moonfin/data/viewmodels/media_bar_view_model.dart';
+import 'package:moonfin/l10n/app_localizations.dart';
+import 'package:moonfin/preference/preference_constants.dart';
+import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/ui/screens/home/home_row_card_image.dart';
+import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
+import 'package:moonfin/ui/widgets/media_bar.dart';
+import 'package:moonfin/ui/widgets/mediabar/f_hero_info.dart';
+import 'package:moonfin/util/platform_detection.dart';
+import 'package:playback_core/playback_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _Backdrops extends Mock implements BackgroundService {}
+
+class _ViewModel extends ChangeNotifier implements MediaBarViewModel {
+  static const _items = [
+    MediaBarSlideItem(
+      itemId: 'a',
+      serverId: 's',
+      title: 'Alpha',
+      year: 2020,
+      tmdbId: '11',
+      overview: 'A plot.',
+    ),
+    MediaBarSlideItem(itemId: 'b', serverId: 's', title: 'Beta', year: 2021),
+  ];
+
+  @override
+  List<MediaBarSlideItem> get items => _items;
+
+  @override
+  MediaBarState get state => const MediaBarReady(_items);
+
+  @override
+  Map<String, double> ratingsFor(String itemId) => const {};
+
+  @override
+  Future<void> ensureRatings(String itemId) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  late UserPreferences prefs;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PreferenceStore();
+    await store.init();
+    prefs = UserPreferences(store);
+    await prefs.set(UserPreferences.mediaBarAutoAdvance, false);
+    await prefs.set(
+      UserPreferences.mediaBarMode,
+      UserPreferences.mediaBarModeMoonfin,
+    );
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.desktop);
+    MediaBar.arrivedTmdbIds.value = const {};
+    final manager = PlaybackManager();
+    GetIt.instance
+      ..registerSingleton<BackgroundService>(_Backdrops())
+      ..registerSingleton<PlaybackManager>(manager)
+      ..registerSingleton<PlaybackArbiter>(PlaybackArbiter())
+      ..registerSingleton<ScreensaverController>(
+        ScreensaverController(prefs, manager),
+      );
+  });
+
+  tearDown(() async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.automatic);
+    GetIt.instance<ScreensaverController>().dispose();
+    GetIt.instance<PlaybackManager>().dispose();
+    await GetIt.instance.reset();
+  });
+
+  Future<void> pumpBar(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: const [Locale('en')],
+        home: Scaffold(
+          body: MediaBar(viewModel: _ViewModel(), prefs: prefs, height: 1080),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Future<void> unmount(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  }
+
+  testWidgets('peek cards swap the default bar for the F hero', (
+    tester,
+  ) async {
+    await pumpBar(tester);
+    expect(find.byType(FHeroInfo), findsOneWidget);
+    expect(find.text('More info'), findsOneWidget);
+    expect(find.text('Featured'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('a title that just arrived says so', (tester) async {
+    MediaBar.arrivedTmdbIds.value = const {'11'};
+    await pumpBar(tester);
+    expect(find.text('Arrived'), findsOneWidget);
+    await unmount(tester);
+  });
+
+  testWidgets('without peek cards the default bar stays', (tester) async {
+    await prefs.set(UserPreferences.homePeekCards, false);
+    await pumpBar(tester);
+    expect(find.byType(FHeroInfo), findsNothing);
+    await unmount(tester);
+  });
+
+  test('peek cards draw Classic rows as Modern on desktop only', () async {
+    await prefs.set(UserPreferences.homeRowsStyle, HomeRowsStyle.v1);
+    expect(effectiveHomeRowsStyle(prefs), HomeRowsStyle.v2);
+    expect(prefs.get(UserPreferences.homeRowsStyle), HomeRowsStyle.v1);
+    await prefs.set(UserPreferences.homePeekCards, false);
+    expect(effectiveHomeRowsStyle(prefs), HomeRowsStyle.v1);
+    await prefs.set(UserPreferences.homePeekCards, true);
+    await prefs.set(UserPreferences.homeRowsStyle, HomeRowsStyle.carousel);
+    expect(effectiveHomeRowsStyle(prefs), HomeRowsStyle.carousel);
+  });
+}

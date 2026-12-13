@@ -53,8 +53,20 @@ bool _isWideArtworkRow(HomeRow row) =>
 /// Whether [row] draws in the Modern style. Rows with wide logo artwork stay
 /// Classic whichever style is picked, and so do game rows, which draw the
 /// game screens' cards.
+/// The rows style Home draws. Peek cards (Home F) need cards that grow, so on
+/// desktop they draw Classic rows as Modern ones; the saved choice is kept.
+HomeRowsStyle effectiveHomeRowsStyle(UserPreferences prefs) {
+  final style = prefs.get(UserPreferences.homeRowsStyle);
+  if (style == HomeRowsStyle.v1 &&
+      !PlatformDetection.useMobileUi &&
+      prefs.get(UserPreferences.homePeekCards)) {
+    return HomeRowsStyle.v2;
+  }
+  return style;
+}
+
 bool isHomeRowModern(HomeRow row, UserPreferences prefs) {
-  if (!prefs.get(UserPreferences.homeRowsStyle).usesModernCards) {
+  if (!effectiveHomeRowsStyle(prefs).usesModernCards) {
     return false;
   }
   if (_isWideArtworkRow(row)) {
@@ -66,7 +78,7 @@ bool isHomeRowModern(HomeRow row, UserPreferences prefs) {
 /// A Modern row that draws the Carousel panel under its cards. Audio and My
 /// Media rows keep plain Modern cards.
 bool isHomeRowCarousel(HomeRow row, UserPreferences prefs) =>
-    prefs.get(UserPreferences.homeRowsStyle) == HomeRowsStyle.carousel &&
+    effectiveHomeRowsStyle(prefs) == HomeRowsStyle.carousel &&
     isHomeRowModern(row, prefs) &&
     !row.isAudio &&
     row.rowType != HomeRowType.libraryTiles &&

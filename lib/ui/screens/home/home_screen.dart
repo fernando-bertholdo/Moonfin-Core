@@ -2498,7 +2498,7 @@ class _ContentRowsState extends State<_ContentRows>
   }
 
   bool _isHomeRowsStyleV2() {
-    return widget.prefs.get(UserPreferences.homeRowsStyle).usesModernCards;
+    return effectiveHomeRowsStyle(widget.prefs).usesModernCards;
   }
 
   /// Peek cards only run on desktop Modern rows, where a focused card already
@@ -4708,7 +4708,7 @@ class _ContentRowsState extends State<_ContentRows>
     final fullScreenRows =
         !PlatformDetection.useMobileUi &&
         prefs.get(UserPreferences.fullScreenRows);
-    final homeRowsStyle = prefs.get(UserPreferences.homeRowsStyle);
+    final homeRowsStyle = effectiveHomeRowsStyle(prefs);
     final showInfoOverlay = prefs.get(UserPreferences.homeRowInfoOverlay);
     final navbarPosition = prefs.get(UserPreferences.navbarPosition);
     final viewportHeight = MediaQuery.sizeOf(context).height;
@@ -4977,7 +4977,7 @@ class _ContentRowsState extends State<_ContentRows>
         !PlatformDetection.useMobileUi &&
         widget.prefs.get(UserPreferences.fullScreenRows);
     final isRowsV2 =
-        widget.prefs.get(UserPreferences.homeRowsStyle).usesModernCards;
+        effectiveHomeRowsStyle(widget.prefs).usesModernCards;
     final overlayActive = showInfoOverlay && _infoRevealed;
     final fullScreenV2 = isRowsV2 && fullScreenRows;
     final rowExtent = rowExtents[rowIndex];
@@ -6175,6 +6175,9 @@ class _ContentRowsState extends State<_ContentRows>
     final arrivalsSince = marksArrivals ? HomeArrivals.since(prefs) : null;
     final openedArrivals =
         arrivalsSince != null ? HomeArrivals.opened(prefs) : const <String>{};
+    if (marksArrivals) {
+      _publishHeroArrivals(row.items, arrivalsSince, openedArrivals);
+    }
     final isRowsV2 = isHomeRowModern(row, prefs);
     final isCarousel = isHomeRowCarousel(row, prefs);
     final isModernMyMediaStatic = isHomeRowModernMyMediaStatic(row, prefs);
@@ -6944,6 +6947,26 @@ class _ContentRowsState extends State<_ContentRows>
     );
   }
 
+
+  /// Fork (Home F): tells the hero which watchlist titles just arrived, so
+  /// the matching slide says "Chegou". Published after the frame: the hero
+  /// rebuilds from it.
+  void _publishHeroArrivals(
+    List<AggregatedItem> items,
+    DateTime? since,
+    Set<String> opened,
+  ) {
+    final ids = <String>{
+      for (final item in items)
+        // Seerr discover items carry the TMDB id as their own id.
+        if (HomeArrivals.isArrival(item, since, opened)) item.tmdbId ?? item.id,
+    };
+    final current = MediaBar.arrivedTmdbIds.value;
+    if (current.length == ids.length && current.containsAll(ids)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      MediaBar.arrivedTmdbIds.value = ids;
+    });
+  }
 
   List<Widget> _buildWatchingNowOverlays(
     AggregatedItem item,

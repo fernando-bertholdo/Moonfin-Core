@@ -9457,5 +9457,9 @@
   "homePeekNextRow": "próxima fileira",
   "homeArrivalNew": "Novo",
   "homeArrivalBadges": "Novidades na Minha lista",
-  "homeArrivalBadgesDescription": "Marca os títulos da sua lista que ficaram disponíveis desde a sua última visita neste aparelho"
+  "homeArrivalBadgesDescription": "Marca os títulos da sua lista que ficaram disponíveis desde a sua última visita neste aparelho",
+  "homeHeroArrived": "Chegou",
+  "homeHeroArrivedFrom": "da sua lista, desde a sua última visita",
+  "homeHeroFeatured": "Em destaque",
+  "homeHeroMoreInfo": "Mais informações"
 }

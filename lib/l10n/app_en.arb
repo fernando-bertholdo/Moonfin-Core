@@ -18753,5 +18753,13 @@
   "homeArrivalBadges": "New on your watchlist",
   "@homeArrivalBadges": {"description": "Setting that marks watchlist titles that became available"},
   "homeArrivalBadgesDescription": "Marks titles on your watchlist that became available since your last visit on this device",
-  "@homeArrivalBadgesDescription": {"description": "Description of the watchlist arrival badges setting"}
+  "@homeArrivalBadgesDescription": {"description": "Description of the watchlist arrival badges setting"},
+  "homeHeroArrived": "Arrived",
+  "@homeHeroArrived": {"description": "Kick on the Home hero for a watchlist title that became available"},
+  "homeHeroArrivedFrom": "from your list, since your last visit",
+  "@homeHeroArrivedFrom": {"description": "Home hero text"},
+  "homeHeroFeatured": "Featured",
+  "@homeHeroFeatured": {"description": "Home hero text"},
+  "homeHeroMoreInfo": "More info",
+  "@homeHeroMoreInfo": {"description": "Hero button that opens the title page"}
 }
