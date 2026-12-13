@@ -101,9 +101,11 @@ Future<void> _loadArt(RequestProgress r, String key) async {
     if (r.isTv) {
       final d = await repo.getTvDetails(r.tmdbId);
       _art[key] = _Art(d.posterPath, d.name ?? d.title);
+      requestProgress.noteLibraryId(r.id, d.mediaInfo?.jellyfinMediaId);
     } else {
       final d = await repo.getMovieDetails(r.tmdbId);
       _art[key] = _Art(d.posterPath, d.title);
+      requestProgress.noteLibraryId(r.id, d.mediaInfo?.jellyfinMediaId);
     }
     _artRetryAt.remove(key);
     _artVersion.value++;
@@ -344,7 +346,7 @@ class RequestIslandSlot extends StatelessWidget {
   Widget build(BuildContext context) {
     return _Listen(
       builder: (context, s) {
-        final list = s.visible;
+        final list = s.visibleInCapsule;
         final lead = list.isEmpty ? null : list.first;
         return AnimatedSize(
           duration: const Duration(milliseconds: 420),
@@ -429,7 +431,7 @@ String _slotLine(RequestProgress r) {
   return step == null ? r.text : '$base · $step$pct';
 }
 
-bool get hasVisibleRequests => requestProgress.visible.isNotEmpty;
+bool get hasVisibleRequests => requestProgress.visibleInCapsule.isNotEmpty;
 
 /// Glass that hangs from the capsule.
 class _HangingGlass extends StatelessWidget {

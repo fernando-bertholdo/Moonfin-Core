@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
+import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:server_core/server_core.dart';
 
 /// The port the homelab companion API listens on, next to the media server's.
@@ -156,17 +157,121 @@ class RequestProgressService extends ChangeNotifier {
   List<RequestProgress> get open =>
       _requests.where((r) => r.stage.isOpen).toList(growable: false);
 
-  /// What the island shows: open requests, then the ones that just finished.
-  List<RequestProgress> get visible => [
+  /// How long a finished request the viewer hasn't started or opened stays
+  /// in view: briefly in the clock's capsule, a day in the "A caminho" row.
+  static const readyInCapsule = Duration(hours: 1);
+  static const readyInRow = Duration(hours: 24);
+
+  final Map<String, String> _libraryIds = {};
+  final Set<String> _started = {};
+  Set<String>? _dismissed;
+
+  /// What the "A caminho" row and the timeline show: open requests, then the
+  /// ones that finished within a day and that the viewer hasn't started or
+  /// opened yet.
+  List<RequestProgress> get visible => _visible(readyInRow);
+
+  /// What the clock's capsule shows: the same, with finished requests
+  /// leaving after an hour.
+  List<RequestProgress> get visibleInCapsule => _visible(readyInCapsule);
+
+  List<RequestProgress> _visible(Duration keep) => [
     ...open,
     ..._requests.where(
       (r) =>
           r.stage == RequestStage.ready &&
           (r.times[RequestStage.ready] ?? DateTime(0)).isAfter(
-            DateTime.now().subtract(const Duration(hours: 6)),
-          ),
+            DateTime.now().subtract(keep),
+          ) &&
+          !_started.contains(r.id) &&
+          !_dismissedSet.contains(r.id),
     ),
   ];
+
+  String get _dismissedKey {
+    String user = '';
+    try {
+      user = _client().userId ?? '';
+    } catch (_) {}
+    return 'fork_requests_seen_$user';
+  }
+
+  PreferenceStore? get _store => GetIt.instance.isRegistered<PreferenceStore>()
+      ? GetIt.instance<PreferenceStore>()
+      : null;
+
+  Set<String> get _dismissedSet {
+    if (_dismissed != null) return _dismissed!;
+    try {
+      _dismissed = {...?_store?.getStringList(_dismissedKey)};
+    } catch (_) {
+      _dismissed = {};
+    }
+    return _dismissed!;
+  }
+
+  /// The library copy of a request, once Seerr says where it landed, so the
+  /// service can tell when the viewer starts watching it.
+  void noteLibraryId(String requestId, String? libraryId) {
+    if (libraryId == null || libraryId.isEmpty) return;
+    if (_libraryIds[requestId] == libraryId) return;
+    _libraryIds[requestId] = libraryId;
+    unawaited(_checkStarted());
+  }
+
+  /// Opening a title's page counts as having seen its notice: a finished
+  /// request for it leaves the capsule and the row. The homelab only lists
+  /// the viewer's own requests, so only the one who asked can do this.
+  void dismissTitle({int? tmdbId, String? libraryId}) {
+    final set = _dismissedSet;
+    final fresh = [
+      for (final r in _requests)
+        if (r.stage == RequestStage.ready &&
+            !set.contains(r.id) &&
+            ((tmdbId != null && r.tmdbId == tmdbId) ||
+                (libraryId != null && _libraryIds[r.id] == libraryId)))
+          r.id,
+    ];
+    if (fresh.isEmpty) return;
+    set.addAll(fresh);
+    final keep = set.toList();
+    try {
+      unawaited(
+        _store?.setStringList(
+          _dismissedKey,
+          keep.length > 200 ? keep.sublist(keep.length - 200) : keep,
+        ),
+      );
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<void> _checkStarted() async {
+    var changed = false;
+    for (final r in _requests) {
+      final id = _libraryIds[r.id];
+      if (r.stage != RequestStage.ready || id == null || _started.contains(r.id)) {
+        continue;
+      }
+      if (!(r.times[RequestStage.ready] ?? DateTime(0)).isAfter(
+        DateTime.now().subtract(readyInRow),
+      )) {
+        continue;
+      }
+      try {
+        final item = await _client().itemsApi.getItem(id);
+        final d = item['UserData'];
+        if (d is Map &&
+            (d['Played'] == true ||
+                ((d['PlaybackPositionTicks'] as num?) ?? 0) > 0 ||
+                d['LastPlayedDate'] != null)) {
+          _started.add(r.id);
+          changed = true;
+        }
+      } catch (_) {}
+    }
+    if (changed) notifyListeners();
+  }
 
   RequestProgress? forTmdb(int tmdbId) {
     for (final r in _requests) {
@@ -292,8 +397,15 @@ class RequestProgressService extends ChangeNotifier {
       }
     }
     _seeded = true;
-    if (changed) notifyListeners();
+    // A finished request can also leave view just because time passed.
+    final shown =
+        '${visible.map((r) => r.id).join(',')}|${visibleInCapsule.map((r) => r.id).join(',')}';
+    if (changed || shown != _lastShown) notifyListeners();
+    _lastShown = shown;
+    unawaited(_checkStarted());
   }
+
+  String _lastShown = '';
 
   @override
   void dispose() {

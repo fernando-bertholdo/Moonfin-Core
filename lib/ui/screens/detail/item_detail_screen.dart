@@ -350,6 +350,7 @@ class ItemDetailScreen extends StatefulWidget {
 class _ItemDetailScreenState extends State<ItemDetailScreen>
     with WidgetsBindingObserver, RouteAware {
   late final ItemDetailViewModel _viewModel;
+  String? _requestSeenFor;
   final _backgroundService = GetIt.instance<BackgroundService>();
   final _themeMusicService = GetIt.instance<ThemeMusicService>();
   final _prefs = GetIt.instance<UserPreferences>();
@@ -544,6 +545,15 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
     }
     setState(() {});
     final item = _viewModel.item;
+    // Fork: opening a title's page clears the "ready" notice of the
+    // viewer's request for it (Quick Look is only a peek, so it doesn't).
+    if (item != null && !widget.quickLook && item.id != _requestSeenFor) {
+      _requestSeenFor = item.id;
+      requestProgress.dismissTitle(
+        tmdbId: int.tryParse(item.tmdbId ?? ''),
+        libraryId: item.id,
+      );
+    }
     if (item != null &&
         widget.quickLook &&
         !_fullPageOpened &&
