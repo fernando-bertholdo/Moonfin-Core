@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -53,6 +54,7 @@ import '../../../util/seasonal_country.dart';
 import '../../../util/seerr_genre_art.dart';
 import '../../util/home_row_title_localizer.dart';
 import '../../navigation/app_router.dart' show PlayerRouteObserver;
+import '../../../data/services/pedidos/my_list_order.dart';
 
 class HomeViewModel extends ChangeNotifier {
   /// Cards in a merged row, matching what a single library row shows.
@@ -267,8 +269,7 @@ class HomeViewModel extends ChangeNotifier {
       HomeSectionType.audioPlaylists ||
       HomeSectionType.radarrCalendar ||
       HomeSectionType.sonarrCalendar ||
-      HomeSectionType.seasonal =>
-        false,
+      HomeSectionType.seasonal => false,
       final t
           when _isSeerrSectionType(t) ||
               _isTmdbSectionType(t) ||
@@ -371,8 +372,7 @@ class HomeViewModel extends ChangeNotifier {
       _reloadRequestedWhileLoading = true;
       _pendingReloadPreserveExisting =
           _pendingReloadPreserveExisting && preserveExisting;
-      _pendingReloadForceRefresh =
-          _pendingReloadForceRefresh || forceRefresh;
+      _pendingReloadForceRefresh = _pendingReloadForceRefresh || forceRefresh;
       _pendingReloadNewSectionsOnly =
           _pendingReloadNewSectionsOnly && newSectionsOnly;
       return;
@@ -435,15 +435,20 @@ class HomeViewModel extends ChangeNotifier {
       final showAudioRows = _prefs.get(UserPreferences.displayAudioRows);
       final showSeerrRows = GetIt.instance<PluginSyncService>().seerrAvailable;
       final seerrPrefs = GetIt.instance<SeerrPreferences>();
-      final showSinceYouWatched = _prefs.get(UserPreferences.displaySinceYouWatchedRows);
-      final sinceYouWatchedNum = _prefs.get(UserPreferences.sinceYouWatchedNumRows).value;
+      final showSinceYouWatched = _prefs.get(
+        UserPreferences.displaySinceYouWatchedRows,
+      );
+      final sinceYouWatchedNum = _prefs
+          .get(UserPreferences.sinceYouWatchedNumRows)
+          .value;
       final showRewatch = _prefs.get(UserPreferences.displayRewatchRow);
       final showStudiosRows = _prefs.get(UserPreferences.displayStudiosRows);
       final sync = GetIt.instance<PluginSyncService>();
       bool externalRowShown(HomeSectionType type) =>
           sync.externalRowAvailable(
             type,
-            serverBuildsSeasonal: () => _client.itemsApi is ServerHomeSectionsApi,
+            serverBuildsSeasonal: () =>
+                _client.itemsApi is ServerHomeSectionsApi,
           ) ??
           true;
 
@@ -473,10 +478,14 @@ class HomeViewModel extends ChangeNotifier {
                             c.pluginSource ==
                                 HomeSectionPluginSource.playlists))) &&
                 (showAudioRows || !_isAudioSectionType(c.type)) &&
-                (!_isSeerrSectionType(c.type) || (showSeerrRows && seerrPrefs.isSeerrHomeRowEnabled(c.type))) &&
+                (!_isSeerrSectionType(c.type) ||
+                    (showSeerrRows &&
+                        seerrPrefs.isSeerrHomeRowEnabled(c.type))) &&
                 (showSeerrRows || !isSeerrSliderSection(c)) &&
                 externalRowShown(c.type) &&
-                (c.type.sinceYouWatchedRow == 0 || (showSinceYouWatched && c.type.sinceYouWatchedRow <= sinceYouWatchedNum)) &&
+                (c.type.sinceYouWatchedRow == 0 ||
+                    (showSinceYouWatched &&
+                        c.type.sinceYouWatchedRow <= sinceYouWatchedNum)) &&
                 (c.type != HomeSectionType.rewatch || showRewatch),
           )
           .toList(growable: false);
@@ -612,15 +621,15 @@ class HomeViewModel extends ChangeNotifier {
           }
         }
         final currentConfigs = _prefs.activeHomeSectionConfigs;
-        final isStillActive = currentConfigs.any((c) => c.stableId == cfg.stableId);
+        final isStillActive = currentConfigs.any(
+          (c) => c.stableId == cfg.stableId,
+        );
         if (!isStillActive) return;
         // Cleanup runs even when the load failed, so the section's loading
         // placeholder is cleared instead of spinning forever.
         final loadedRows = sectionRows
             .map((r) => r.copyWith(items: filterEmptyElements(r.items)))
-            .where(
-              (r) => r.items.isNotEmpty || r.rowType == HomeRowType.liveTv,
-            )
+            .where((r) => r.items.isNotEmpty || r.rowType == HomeRowType.liveTv)
             .map((freshRow) {
               final existing = _rows.firstWhereOrNull(
                 (r) => r.id == freshRow.id,
@@ -737,13 +746,14 @@ class HomeViewModel extends ChangeNotifier {
   void loadSectionsNear(Iterable<HomeRow> nearRows) {
     final loadSection = _loadDeferredSection;
     if (loadSection == null) return;
-    final due = [
-      for (final row in nearRows) ?_deferredSections.remove(row.id),
-    ];
+    final due = [for (final row in nearRows) ?_deferredSections.remove(row.id)];
     if (due.isEmpty) return;
     unawaited(
-      mapBounded<HomeSectionConfig, void>(due, 3, loadSection)
-          .then((_) => _saveRowCache()),
+      mapBounded<HomeSectionConfig, void>(
+        due,
+        3,
+        loadSection,
+      ).then((_) => _saveRowCache()),
     );
   }
 
@@ -1011,7 +1021,8 @@ class HomeViewModel extends ChangeNotifier {
       case HomeSectionType.sinceYouWatched4:
       case HomeSectionType.sinceYouWatched5:
         final idx = cfg.type.sinceYouWatchedRow;
-        return row.rowType == HomeRowType.latestMedia && row.id == 'sinceYouWatched$idx';
+        return row.rowType == HomeRowType.latestMedia &&
+            row.id == 'sinceYouWatched$idx';
       case HomeSectionType.rewatch:
         return row.rowType == HomeRowType.latestMedia && row.id == 'rewatch';
       case HomeSectionType.resumeBook:
@@ -1247,7 +1258,8 @@ class HomeViewModel extends ChangeNotifier {
       // Hidden items are dropped after the server answers, so the first page
       // of these rows used up a full page of the server's list.
       final int currentOffset =
-          _rowOffsets[row.id] ?? (hide == null ? row.items.length : _rowPageSize);
+          _rowOffsets[row.id] ??
+          (hide == null ? row.items.length : _rowPageSize);
       final (List<AggregatedItem> items, int totalCount) result;
       if (pagesAcrossServers) {
         result = await _multiServerRepo.loadMore(row: row);
@@ -1281,12 +1293,13 @@ class HomeViewModel extends ChangeNotifier {
       }
 
       final filteredItems = filterEmptyElements(result.$1);
-      final isCumulativeRecentRow = row.rowType == HomeRowType.latestMedia ||
+      final isCumulativeRecentRow =
+          row.rowType == HomeRowType.latestMedia ||
           row.rowType == HomeRowType.recentlyReleased;
       final newTotalCount = filteredItems.length <= row.items.length
           ? (isCumulativeRecentRow && result.$2 > filteredItems.length
-              ? result.$2
-              : filteredItems.length)
+                ? result.$2
+                : filteredItems.length)
           : (result.$2 - (result.$1.length - filteredItems.length));
       _replaceRowById(
         row.copyWith(items: filteredItems, totalCount: newTotalCount),
@@ -1316,7 +1329,10 @@ class HomeViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<List<HomeRow>> _loadConfig(HomeSectionConfig cfg, {bool forceRefresh = false}) async {
+  Future<List<HomeRow>> _loadConfig(
+    HomeSectionConfig cfg, {
+    bool forceRefresh = false,
+  }) async {
     if (isSeerrSliderSection(cfg)) return _loadSeerrSliderRow(cfg);
     if (cfg.isPluginDynamic) {
       final section = cfg.pluginSection;
@@ -1921,31 +1937,83 @@ class HomeViewModel extends ChangeNotifier {
           'imdb_lowest_rated_movies',
         );
       case HomeSectionType.tmdbPopularMovies:
-        return _loadTmdbChartRow(HomeSectionType.tmdbPopularMovies, 'Popular Movies', 'tmdb_popular_movies');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbPopularMovies,
+          'Popular Movies',
+          'tmdb_popular_movies',
+        );
       case HomeSectionType.tmdbTopRatedMovies:
-        return _loadTmdbChartRow(HomeSectionType.tmdbTopRatedMovies, 'Top Rated Movies', 'tmdb_top_rated_movies');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbTopRatedMovies,
+          'Top Rated Movies',
+          'tmdb_top_rated_movies',
+        );
       case HomeSectionType.tmdbNowPlayingMovies:
-        return _loadTmdbChartRow(HomeSectionType.tmdbNowPlayingMovies, 'Now Playing Movies', 'tmdb_now_playing_movies');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbNowPlayingMovies,
+          'Now Playing Movies',
+          'tmdb_now_playing_movies',
+        );
       case HomeSectionType.tmdbUpcomingMovies:
-        return _loadTmdbChartRow(HomeSectionType.tmdbUpcomingMovies, 'Upcoming Movies', 'tmdb_upcoming_movies');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbUpcomingMovies,
+          'Upcoming Movies',
+          'tmdb_upcoming_movies',
+        );
       case HomeSectionType.tmdbPopularTv:
-        return _loadTmdbChartRow(HomeSectionType.tmdbPopularTv, 'Popular TV', 'tmdb_popular_tv');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbPopularTv,
+          'Popular TV',
+          'tmdb_popular_tv',
+        );
       case HomeSectionType.tmdbTopRatedTv:
-        return _loadTmdbChartRow(HomeSectionType.tmdbTopRatedTv, 'Top Rated TV', 'tmdb_top_rated_tv');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbTopRatedTv,
+          'Top Rated TV',
+          'tmdb_top_rated_tv',
+        );
       case HomeSectionType.tmdbAiringTodayTv:
-        return _loadTmdbChartRow(HomeSectionType.tmdbAiringTodayTv, 'Airing Today TV', 'tmdb_airing_today_tv');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbAiringTodayTv,
+          'Airing Today TV',
+          'tmdb_airing_today_tv',
+        );
       case HomeSectionType.tmdbOnTheAirTv:
-        return _loadTmdbChartRow(HomeSectionType.tmdbOnTheAirTv, 'On The Air TV', 'tmdb_on_the_air_tv');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbOnTheAirTv,
+          'On The Air TV',
+          'tmdb_on_the_air_tv',
+        );
       case HomeSectionType.tmdbTrendingMovieDaily:
-        return _loadTmdbChartRow(HomeSectionType.tmdbTrendingMovieDaily, 'Trending Movies (Daily)', 'tmdb_trending_movie_daily');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbTrendingMovieDaily,
+          'Trending Movies (Daily)',
+          'tmdb_trending_movie_daily',
+        );
       case HomeSectionType.tmdbTrendingMovieWeekly:
-        return _loadTmdbChartRow(HomeSectionType.tmdbTrendingMovieWeekly, 'Trending Movies (Weekly)', 'tmdb_trending_movie_weekly');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbTrendingMovieWeekly,
+          'Trending Movies (Weekly)',
+          'tmdb_trending_movie_weekly',
+        );
       case HomeSectionType.tmdbTrendingTvDaily:
-        return _loadTmdbChartRow(HomeSectionType.tmdbTrendingTvDaily, 'Trending TV (Daily)', 'tmdb_trending_tv_daily');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbTrendingTvDaily,
+          'Trending TV (Daily)',
+          'tmdb_trending_tv_daily',
+        );
       case HomeSectionType.tmdbTrendingTvWeekly:
-        return _loadTmdbChartRow(HomeSectionType.tmdbTrendingTvWeekly, 'Trending TV (Weekly)', 'tmdb_trending_tv_weekly');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbTrendingTvWeekly,
+          'Trending TV (Weekly)',
+          'tmdb_trending_tv_weekly',
+        );
       case HomeSectionType.tmdbTrendingAllWeekly:
-        return _loadTmdbChartRow(HomeSectionType.tmdbTrendingAllWeekly, 'Trending All (Weekly)', 'tmdb_trending_all_weekly');
+        return _loadTmdbChartRow(
+          HomeSectionType.tmdbTrendingAllWeekly,
+          'Trending All (Weekly)',
+          'tmdb_trending_all_weekly',
+        );
       case HomeSectionType.mdblistWatchingNow:
         return _loadMdblistWatchingNowRow(l10n);
       case HomeSectionType.recentlyReleased:
@@ -1958,7 +2026,10 @@ class HomeViewModel extends ChangeNotifier {
       case HomeSectionType.sinceYouWatched4:
       case HomeSectionType.sinceYouWatched5:
         final rowIndex = section.sinceYouWatchedRow;
-        final row = await _dataSource.loadSinceYouWatchedRow(_serverId, rowIndex);
+        final row = await _dataSource.loadSinceYouWatchedRow(
+          _serverId,
+          rowIndex,
+        );
         return [row];
       case HomeSectionType.rewatch:
         final row = await _dataSource.loadRewatchRow(_serverId);
@@ -2000,7 +2071,7 @@ class HomeViewModel extends ChangeNotifier {
     required String idPrefix,
     required HomeRowType rowType,
     required String Function(AppLocalizations l10n, String descriptor)
-        mergedTitle,
+    mergedTitle,
   }) async {
     final viewsRepo = GetIt.instance<UserViewsRepository>();
     final viewsFuture = viewsRepo.getAllViewsIncludingHidden();
@@ -2112,7 +2183,9 @@ class HomeViewModel extends ChangeNotifier {
 
     return [
       ...mergedRows,
-      ...(await gameRows).whereType<HomeRow>().where((row) => row.items.isNotEmpty),
+      ...(await gameRows).whereType<HomeRow>().where(
+        (row) => row.items.isNotEmpty,
+      ),
     ];
   }
 
@@ -2130,7 +2203,9 @@ class HomeViewModel extends ChangeNotifier {
       lib.id,
       released: rowType == HomeRowType.recentlyReleased,
     );
-    final items = [for (final game in games) gameHomeItem(game, lib.id, _serverId)];
+    final items = [
+      for (final game in games) gameHomeItem(game, lib.id, _serverId),
+    ];
     return HomeRow(
       id: id,
       title: title,
@@ -3097,15 +3172,18 @@ class HomeViewModel extends ChangeNotifier {
     final existingKeys = row.items
         .map((item) => '${item.rawData['SeerrMediaType'] ?? ''}:${item.id}')
         .toSet();
-    final newItems = _seerrAggregatedItems(
-      rawItems,
-      type,
-      GetIt.instance<SeerrPreferences>().blockNsfw,
-    ).where(
-      (item) => !existingKeys.contains(
-        '${item.rawData['SeerrMediaType'] ?? ''}:${item.id}',
-      ),
-    ).toList();
+    final newItems =
+        _seerrAggregatedItems(
+              rawItems,
+              type,
+              GetIt.instance<SeerrPreferences>().blockNsfw,
+            )
+            .where(
+              (item) => !existingKeys.contains(
+                '${item.rawData['SeerrMediaType'] ?? ''}:${item.id}',
+              ),
+            )
+            .toList();
 
     // Only the new page is sorted. Sorting the whole row would move cards the
     // viewer has already scrolled past.
@@ -3140,12 +3218,11 @@ class HomeViewModel extends ChangeNotifier {
   Future<List<SeerrDiscoverItem>> _enrichSeerrItems(
     SeerrRepository repo,
     List<SeerrDiscoverItem> items,
-  ) async =>
-      (await mapBounded(
-        items,
-        _seerrEnrichConcurrency,
-        (item) => _enrichSeerrItem(repo, item),
-      )).whereType<SeerrDiscoverItem>().toList();
+  ) async => (await mapBounded(
+    items,
+    _seerrEnrichConcurrency,
+    (item) => _enrichSeerrItem(repo, item),
+  )).whereType<SeerrDiscoverItem>().toList();
 
   List<SeerrDiscoverItem> _seerrItemsFromRequests(List<SeerrRequest> requests) {
     return requests.where((r) => r.media != null).map((r) {
@@ -3243,24 +3320,20 @@ class HomeViewModel extends ChangeNotifier {
   HomeRow _seerrShortcutsRow(
     AppLocalizations l10n, {
     Map<SeerrShortcut, String> backdrops = const {},
-  }) => _seerrRow(
-    'seerr_shortcuts',
-    seerrBrand(l10n.seerrShortcutsRow),
-    [
-      for (final shortcut in SeerrShortcut.values)
-        AggregatedItem(
-          id: 'seerr_shortcut_${shortcut.name}',
-          serverId: 'seerr',
-          rawData: {
-            'Name': shortcut.label(l10n),
-            'Type': 'Folder',
-            'Overview': '',
-            'SeerrShortcut': shortcut.name,
-            'BackdropPath': backdrops[shortcut] ?? '',
-          },
-        ),
-    ],
-  );
+  }) => _seerrRow('seerr_shortcuts', seerrBrand(l10n.seerrShortcutsRow), [
+    for (final shortcut in SeerrShortcut.values)
+      AggregatedItem(
+        id: 'seerr_shortcut_${shortcut.name}',
+        serverId: 'seerr',
+        rawData: {
+          'Name': shortcut.label(l10n),
+          'Type': 'Folder',
+          'Overview': '',
+          'SeerrShortcut': shortcut.name,
+          'BackdropPath': backdrops[shortcut] ?? '',
+        },
+      ),
+  ]);
 
   /// One trending read dresses every tile. Artwork is the only thing it adds,
   /// so a failure still leaves a usable row.
@@ -3318,6 +3391,33 @@ class HomeViewModel extends ChangeNotifier {
     );
   }
 
+  List<SeerrDiscoverItem>? _watchlistNewestFirst;
+
+  Future<List<SeerrDiscoverItem>?> _wholeWatchlistNewestFirst(
+    SeerrRepository repo,
+  ) async {
+    final List<MyListOrderEntry>? order;
+    try {
+      order = await fetchMyListOrder(GetIt.instance<MediaServerClient>());
+    } catch (_) {
+      return null;
+    }
+    if (order == null || order.isEmpty) return null;
+    final results = <SeerrDiscoverItem>[];
+    var totalPages = 1;
+    for (var page = 1; page <= totalPages && page <= 40; page++) {
+      final next = await repo.getWatchlist(page: page);
+      results.addAll(next.results);
+      totalPages = next.totalPages;
+      if (next.results.isEmpty) break;
+    }
+    return sortNewestFirst<SeerrDiscoverItem>(
+      results,
+      order,
+      (item) => myListKey(item.mediaType, item.id),
+    );
+  }
+
   Future<SeerrDiscoverPage?> _loadSeerrPage(
     SeerrRepository repo,
     SeerrRowType type, {
@@ -3327,7 +3427,23 @@ class HomeViewModel extends ChangeNotifier {
     final offset = (page - 1) * limit;
     switch (type) {
       case SeerrRowType.yourWatchlist:
-        return repo.getWatchlist(page: page);
+        // Fork: newest first, in the homelab's order, as on the Minha lista
+        // screen. Servers without it keep Seerr's own paging.
+        if (page == 1 || _watchlistNewestFirst == null) {
+          _watchlistNewestFirst = await _wholeWatchlistNewestFirst(repo);
+        }
+        final all = _watchlistNewestFirst;
+        if (all == null) return repo.getWatchlist(page: page);
+        final per = limit > 0 ? limit : 20;
+        final start = (page - 1) * per;
+        return SeerrDiscoverPage(
+          results: start >= all.length
+              ? const []
+              : all.sublist(start, math.min(all.length, start + per)),
+          page: page,
+          totalPages: (all.length / per).ceil(),
+          totalResults: all.length,
+        );
       case SeerrRowType.trending:
         return repo.getTrending(limit: limit, offset: offset);
       case SeerrRowType.popularMovies:
@@ -3487,10 +3603,7 @@ class HomeViewModel extends ChangeNotifier {
         pluginSection: rowId,
         pluginDisplayText: title,
         pluginSource: HomeSectionPluginSource.custom,
-        pluginAdditionalData: jsonEncode({
-          'source': 'imdb',
-          'type': rowId,
-        }),
+        pluginAdditionalData: jsonEncode({'source': 'imdb', 'type': rowId}),
       );
 
       var items = await customService.loadCustomRowFromCache(
@@ -3517,7 +3630,7 @@ class HomeViewModel extends ChangeNotifier {
             _prefs.get(UserPreferences.imdbRowsSortBy),
             _prefs.get(UserPreferences.imdbRowsSortOrder),
           ),
-        )
+        ),
       ];
     } catch (e) {
       debugPrint('[ImdbRow] Failed to load IMDb row $sectionType: $e');
@@ -3576,7 +3689,7 @@ class HomeViewModel extends ChangeNotifier {
             _prefs.get(UserPreferences.tmdbRowsSortBy),
             _prefs.get(UserPreferences.tmdbRowsSortOrder),
           ),
-        )
+        ),
       ];
     } catch (e) {
       debugPrint('[ChartRow] Failed to load chart row $sectionType: $e');
@@ -3584,7 +3697,9 @@ class HomeViewModel extends ChangeNotifier {
     }
   }
 
-  Future<List<HomeRow>> _loadMdblistWatchingNowRow(AppLocalizations l10n) async {
+  Future<List<HomeRow>> _loadMdblistWatchingNowRow(
+    AppLocalizations l10n,
+  ) async {
     try {
       if (!GetIt.instance.isRegistered<MdbListRepository>()) return const [];
       final repo = GetIt.instance<MdbListRepository>();
@@ -3601,10 +3716,12 @@ class HomeViewModel extends ChangeNotifier {
       }
 
       final identifiedItems = data.items
-          .where((item) =>
-              item.imdbId.isNotEmpty ||
-              item.tmdbId != null ||
-              item.publicId.isNotEmpty)
+          .where(
+            (item) =>
+                item.imdbId.isNotEmpty ||
+                item.tmdbId != null ||
+                item.publicId.isNotEmpty,
+          )
           .toList();
       if (identifiedItems.isEmpty) {
         _ensureWatchingNowTimer();
@@ -3679,10 +3796,14 @@ class HomeViewModel extends ChangeNotifier {
   void _ensureWatchingNowTimer() {
     if (_watchingNowTimer != null && _watchingNowTimer!.isActive) return;
     _watchingNowTimer = Timer.periodic(const Duration(minutes: 5), (_) {
-      final isConfigured = (GetIt.instance<PluginSyncService>()
-                  .externalRowAvailable(HomeSectionType.mdblistWatchingNow) ??
+      final isConfigured =
+          (GetIt.instance<PluginSyncService>().externalRowAvailable(
+                HomeSectionType.mdblistWatchingNow,
+              ) ??
               false) &&
-          _prefs.activeHomeSectionConfigs.any((c) => c.type == HomeSectionType.mdblistWatchingNow);
+          _prefs.activeHomeSectionConfigs.any(
+            (c) => c.type == HomeSectionType.mdblistWatchingNow,
+          );
       if (!isConfigured) {
         _watchingNowTimer?.cancel();
         _watchingNowTimer = null;
@@ -3701,17 +3822,13 @@ class HomeViewModel extends ChangeNotifier {
         unawaited(load(preserveExisting: true, newSectionsOnly: true));
         return;
       }
-      _refreshRowInPlace(
-        'mdblist_watching_now',
-        () async {
-          final rows = await _loadMdblistWatchingNowRow(l10n);
-          if (rows.isEmpty) {
-            throw Exception('Transient error refreshing mdblist_watching_now');
-          }
-          return rows.first;
-        },
-        (items) => items,
-      );
+      _refreshRowInPlace('mdblist_watching_now', () async {
+        final rows = await _loadMdblistWatchingNowRow(l10n);
+        if (rows.isEmpty) {
+          throw Exception('Transient error refreshing mdblist_watching_now');
+        }
+        return rows.first;
+      }, (items) => items);
     });
   }
 
@@ -3740,7 +3857,11 @@ class HomeViewModel extends ChangeNotifier {
       if (forceRefresh || memoKey != _seasonalMemoKey) _seasonalMemo = null;
       var body = _seasonalMemo;
       if (body == null) {
-        body = await sync.fetchSeasonalRow(_client, country: country, allYear: allYear);
+        body = await sync.fetchSeasonalRow(
+          _client,
+          country: country,
+          allYear: allYear,
+        );
         if (body == null) return const [];
         _seasonalMemo = body;
         _seasonalMemoKey = memoKey;
@@ -3759,7 +3880,8 @@ class HomeViewModel extends ChangeNotifier {
       // them out even though the server was happy to send them.
       final items = [
         ...withoutBlockedItems(mapped.owned),
-        if (sync.seerrAvailable) ...withoutUnratedOrBlockedItems(mapped.suggestions),
+        if (sync.seerrAvailable)
+          ...withoutUnratedOrBlockedItems(mapped.suggestions),
       ];
       if (items.isEmpty) return const [];
 
@@ -3779,9 +3901,12 @@ class HomeViewModel extends ChangeNotifier {
 
   /// A server that curates its own seasonal row (Silo's Seasonal Picks)
   /// picks the holiday and titles itself, so Moonbase isn't asked.
-  Future<List<HomeRow>> _loadServerSeasonalRow(ServerHomeSectionsApi api) async {
-    final section = (await api.getServerHomeSections())
-        .firstWhereOrNull((s) => s.kind == 'seasonal_themed');
+  Future<List<HomeRow>> _loadServerSeasonalRow(
+    ServerHomeSectionsApi api,
+  ) async {
+    final section = (await api.getServerHomeSections()).firstWhereOrNull(
+      (s) => s.kind == 'seasonal_themed',
+    );
     if (section == null) return const [];
     final response = await api.getServerHomeSectionItems(section.id);
     // A new order on each load, so the same picks don't always lead.
@@ -3789,7 +3914,11 @@ class HomeViewModel extends ChangeNotifier {
       ...withoutBlockedItems([
         for (final raw in (response['Items'] as List? ?? const []))
           if (raw is Map<String, dynamic> && raw['Id'] != null)
-            AggregatedItem(id: raw['Id'].toString(), serverId: _serverId, rawData: raw),
+            AggregatedItem(
+              id: raw['Id'].toString(),
+              serverId: _serverId,
+              rawData: raw,
+            ),
       ]),
     ]..shuffle();
     if (items.isEmpty) return const [];
@@ -3813,7 +3942,9 @@ class HomeViewModel extends ChangeNotifier {
     required Set<String> hiddenHolidays,
   }) {
     final holiday = body['holiday'] as String?;
-    if (holiday == null || holiday.isEmpty || hiddenHolidays.contains(holiday)) {
+    if (holiday == null ||
+        holiday.isEmpty ||
+        hiddenHolidays.contains(holiday)) {
       return null;
     }
 
@@ -3830,35 +3961,45 @@ class HomeViewModel extends ChangeNotifier {
     for (final raw in (body['suggestions'] as List? ?? const [])) {
       if (raw is! Map) continue;
       final providerIds = raw['providerIds'];
-      final tmdbId = (providerIds is Map ? providerIds['Tmdb'] : null)?.toString() ?? raw['id']?.toString() ?? '';
-      final imdbId = (providerIds is Map ? providerIds['Imdb'] : null)?.toString() ?? '';
+      final tmdbId =
+          (providerIds is Map ? providerIds['Tmdb'] : null)?.toString() ??
+          raw['id']?.toString() ??
+          '';
+      final imdbId =
+          (providerIds is Map ? providerIds['Imdb'] : null)?.toString() ?? '';
       if (tmdbId.isEmpty && imdbId.isEmpty) continue;
       final poster = raw['posterUrl'] as String?;
-      suggestions.add(AggregatedItem(
-        id: tmdbId.isNotEmpty ? tmdbId : imdbId,
-        serverId: 'seerr',
-        rawData: {
-          'Name': raw['name'] ?? '',
-          'Type': 'Movie',
-          'Overview': raw['overview'] ?? '',
-          'PosterPath': poster ?? '',
-          'BackdropPath': raw['backdropUrl'] ?? '',
-          'ProductionYear': raw['productionYear'],
-          'CommunityRating': raw['rating'],
-          'Genres': raw['genres'],
-          'RunTimeTicks': raw['runTimeTicks'],
-          'SeerrMediaType': 'movie',
-          'OfficialRating': raw['officialRating'],
-          'ProviderIds': {
-            if (imdbId.isNotEmpty) 'Imdb': imdbId,
-            if (tmdbId.isNotEmpty) 'Tmdb': tmdbId,
+      suggestions.add(
+        AggregatedItem(
+          id: tmdbId.isNotEmpty ? tmdbId : imdbId,
+          serverId: 'seerr',
+          rawData: {
+            'Name': raw['name'] ?? '',
+            'Type': 'Movie',
+            'Overview': raw['overview'] ?? '',
+            'PosterPath': poster ?? '',
+            'BackdropPath': raw['backdropUrl'] ?? '',
+            'ProductionYear': raw['productionYear'],
+            'CommunityRating': raw['rating'],
+            'Genres': raw['genres'],
+            'RunTimeTicks': raw['runTimeTicks'],
+            'SeerrMediaType': 'movie',
+            'OfficialRating': raw['officialRating'],
+            'ProviderIds': {
+              if (imdbId.isNotEmpty) 'Imdb': imdbId,
+              if (tmdbId.isNotEmpty) 'Tmdb': tmdbId,
+            },
           },
-        },
-      ));
+        ),
+      );
     }
 
     if (owned.isEmpty && suggestions.isEmpty) return null;
-    return SeasonalRowData(holiday: holiday, owned: owned, suggestions: suggestions);
+    return SeasonalRowData(
+      holiday: holiday,
+      owned: owned,
+      suggestions: suggestions,
+    );
   }
 
   int? _extractYear(String? dateString) {
@@ -3872,13 +4013,17 @@ class HomeViewModel extends ChangeNotifier {
     return null;
   }
 
-  List<AggregatedItem> _filterAndFormatRadarrItems(List<AggregatedItem> rawItems) {
+  List<AggregatedItem> _filterAndFormatRadarrItems(
+    List<AggregatedItem> rawItems,
+  ) {
     final now = DateTime.now();
     final showCinema = _prefs.get(UserPreferences.radarrCalendarShowCinema);
     final showDigital = _prefs.get(UserPreferences.radarrCalendarShowDigital);
     final showPhysical = _prefs.get(UserPreferences.radarrCalendarShowPhysical);
     final showDate = _prefs.get(UserPreferences.radarrCalendarShowDate);
-    final hideDownloaded = _prefs.get(UserPreferences.radarrCalendarHideDownloaded);
+    final hideDownloaded = _prefs.get(
+      UserPreferences.radarrCalendarHideDownloaded,
+    );
     final l10n = currentAppLocalizations();
     // Cinema dates keep their label, so a date alone never reads as a server
     // release. Digital and physical together keep it too, since a stream and a
@@ -3899,9 +4044,15 @@ class HomeViewModel extends ChangeNotifier {
       final digitalReleaseStr = item.rawData['DigitalRelease'] as String?;
       final physicalReleaseStr = item.rawData['PhysicalRelease'] as String?;
 
-      final inCinemas = inCinemasStr != null ? DateTime.tryParse(inCinemasStr) : null;
-      final digitalRelease = digitalReleaseStr != null ? DateTime.tryParse(digitalReleaseStr) : null;
-      final physicalRelease = physicalReleaseStr != null ? DateTime.tryParse(physicalReleaseStr) : null;
+      final inCinemas = inCinemasStr != null
+          ? DateTime.tryParse(inCinemasStr)
+          : null;
+      final digitalRelease = digitalReleaseStr != null
+          ? DateTime.tryParse(digitalReleaseStr)
+          : null;
+      final physicalRelease = physicalReleaseStr != null
+          ? DateTime.tryParse(physicalReleaseStr)
+          : null;
 
       final enabledReleases = <DateTime, String>{};
       if (showCinema && inCinemas != null && upcoming(inCinemas)) {
@@ -3910,7 +4061,9 @@ class HomeViewModel extends ChangeNotifier {
       if (showDigital && digitalRelease != null && upcoming(digitalRelease)) {
         enabledReleases[digitalRelease] = l10n.calendarReleaseDigital;
       }
-      if (showPhysical && physicalRelease != null && upcoming(physicalRelease)) {
+      if (showPhysical &&
+          physicalRelease != null &&
+          upcoming(physicalRelease)) {
         enabledReleases[physicalRelease] = l10n.calendarReleasePhysical;
       }
 
@@ -3925,18 +4078,22 @@ class HomeViewModel extends ChangeNotifier {
           calendarDaysBetween(now, targetReleaseDate),
           _formatDateHuman(targetReleaseDate),
         );
-        subtitleText = showFormat ? '${enabledReleases[targetReleaseDate]} · $release' : release;
+        subtitleText = showFormat
+            ? '${enabledReleases[targetReleaseDate]} · $release'
+            : release;
       }
 
       final newRawData = Map<String, dynamic>.from(item.rawData);
       newRawData['Subtitle'] = subtitleText;
       newRawData['CalendarDate'] = targetReleaseDate.toIso8601String();
 
-      filtered.add(AggregatedItem(
-        id: item.id,
-        serverId: item.serverId,
-        rawData: newRawData,
-      ));
+      filtered.add(
+        AggregatedItem(
+          id: item.id,
+          serverId: item.serverId,
+          rawData: newRawData,
+        ),
+      );
     }
 
     filtered.sort((a, b) {
@@ -3964,7 +4121,9 @@ class HomeViewModel extends ChangeNotifier {
       if (episode is! Map) continue;
       if (hideDownloaded && episode['HasFile'] == true) continue;
 
-      final airDateUtc = DateTime.tryParse(episode['AirDateUtc'] as String? ?? '');
+      final airDateUtc = DateTime.tryParse(
+        episode['AirDateUtc'] as String? ?? '',
+      );
       if (airDateUtc == null) continue;
       if (calendarDaysBetween(now, airDateUtc.toLocal()) < 0) continue;
 
@@ -3979,8 +4138,12 @@ class HomeViewModel extends ChangeNotifier {
 
   List<AggregatedItem> _formatSonarrItems(List<AggregatedItem> rawItems) {
     final showDate = _prefs.get(UserPreferences.sonarrCalendarShowDate);
-    final showEpisodeInfo = _prefs.get(UserPreferences.sonarrCalendarShowEpisodeInfo);
-    final hideDownloaded = _prefs.get(UserPreferences.sonarrCalendarHideDownloaded);
+    final showEpisodeInfo = _prefs.get(
+      UserPreferences.sonarrCalendarShowEpisodeInfo,
+    );
+    final hideDownloaded = _prefs.get(
+      UserPreferences.sonarrCalendarHideDownloaded,
+    );
     final now = DateTime.now();
     final l10n = currentAppLocalizations();
 
@@ -4019,11 +4182,13 @@ class HomeViewModel extends ChangeNotifier {
       newRawData['EpisodeNumber'] = eNum;
       newRawData['CalendarDate'] = airDateUtc.toIso8601String();
 
-      formatted.add(AggregatedItem(
-        id: item.id,
-        serverId: item.serverId,
-        rawData: newRawData,
-      ));
+      formatted.add(
+        AggregatedItem(
+          id: item.id,
+          serverId: item.serverId,
+          rawData: newRawData,
+        ),
+      );
     }
 
     // The episode picked can be a later one than the fetch sorted by.
@@ -4036,7 +4201,9 @@ class HomeViewModel extends ChangeNotifier {
     return formatted;
   }
 
-  Future<List<HomeRow>> _loadRadarrCalendarRow({bool forceRefresh = false}) async {
+  Future<List<HomeRow>> _loadRadarrCalendarRow({
+    bool forceRefresh = false,
+  }) async {
     final merge = _prefs.get(UserPreferences.mergeRadarrSonarrCalendars);
     if (merge) {
       return _loadMergedCalendarRow(forceRefresh: forceRefresh);
@@ -4045,7 +4212,8 @@ class HomeViewModel extends ChangeNotifier {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final lastFetch = _prefs.get(UserPreferences.lastRadarrCalendarFetchTime);
       final cacheAge = nowMs - lastFetch;
-      final shouldFetch = forceRefresh || cacheAge > const Duration(days: 1).inMilliseconds;
+      final shouldFetch =
+          forceRefresh || cacheAge > const Duration(days: 1).inMilliseconds;
 
       List<AggregatedItem> items;
       if (shouldFetch) {
@@ -4067,7 +4235,10 @@ class HomeViewModel extends ChangeNotifier {
           final fetchedItems = await _fetchRadarrCalendarFromApi();
           if (fetchedItems != null) {
             await _saveRadarrCalendarToCache(fetchedItems);
-            await _prefs.set(UserPreferences.lastRadarrCalendarFetchTime, nowMs);
+            await _prefs.set(
+              UserPreferences.lastRadarrCalendarFetchTime,
+              nowMs,
+            );
             items = _filterAndFormatRadarrItems(fetchedItems);
           }
         }
@@ -4079,7 +4250,7 @@ class HomeViewModel extends ChangeNotifier {
           title: 'Upcoming Movies (Radarr)',
           rowType: HomeRowType.pluginDynamic,
           items: items,
-        )
+        ),
       ];
     } catch (e) {
       debugPrint('[RadarrCalendar] Failed to load: $e');
@@ -4087,10 +4258,14 @@ class HomeViewModel extends ChangeNotifier {
     }
   }
 
-  Future<List<HomeRow>> _loadSonarrCalendarRow({bool forceRefresh = false}) async {
+  Future<List<HomeRow>> _loadSonarrCalendarRow({
+    bool forceRefresh = false,
+  }) async {
     final merge = _prefs.get(UserPreferences.mergeRadarrSonarrCalendars);
     if (merge) {
-      final hasRadarrConfig = _prefs.homeSectionsConfig.any((c) => c.enabled && c.type == HomeSectionType.radarrCalendar);
+      final hasRadarrConfig = _prefs.homeSectionsConfig.any(
+        (c) => c.enabled && c.type == HomeSectionType.radarrCalendar,
+      );
       if (hasRadarrConfig) {
         return const [];
       } else {
@@ -4101,7 +4276,8 @@ class HomeViewModel extends ChangeNotifier {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final lastFetch = _prefs.get(UserPreferences.lastSonarrCalendarFetchTime);
       final cacheAge = nowMs - lastFetch;
-      final shouldFetch = forceRefresh || cacheAge > const Duration(days: 1).inMilliseconds;
+      final shouldFetch =
+          forceRefresh || cacheAge > const Duration(days: 1).inMilliseconds;
 
       List<AggregatedItem> items;
       if (shouldFetch) {
@@ -4122,7 +4298,10 @@ class HomeViewModel extends ChangeNotifier {
           final fetchedItems = await _fetchSonarrCalendarFromApi();
           if (fetchedItems != null) {
             await _saveSonarrCalendarToCache(fetchedItems);
-            await _prefs.set(UserPreferences.lastSonarrCalendarFetchTime, nowMs);
+            await _prefs.set(
+              UserPreferences.lastSonarrCalendarFetchTime,
+              nowMs,
+            );
             items = _formatSonarrItems(fetchedItems);
           }
         }
@@ -4134,7 +4313,7 @@ class HomeViewModel extends ChangeNotifier {
           title: 'Upcoming TV Shows (Sonarr)',
           rowType: HomeRowType.pluginDynamic,
           items: items,
-        )
+        ),
       ];
     } catch (e) {
       debugPrint('[SonarrCalendar] Failed to load: $e');
@@ -4158,9 +4337,13 @@ class HomeViewModel extends ChangeNotifier {
       if (await file.exists()) {
         final content = await file.readAsString();
         final list = jsonDecode(content) as List;
-        final items = list.map((x) => _aggregatedItemFromJson(x as Map<String, dynamic>)).toList();
+        final items = list
+            .map((x) => _aggregatedItemFromJson(x as Map<String, dynamic>))
+            .toList();
         if (_isStaleCalendarCache(items)) {
-          debugPrint('[RadarrCalendarCache] Old cache detected, invalidating to force fresh fetch');
+          debugPrint(
+            '[RadarrCalendarCache] Old cache detected, invalidating to force fresh fetch',
+          );
           try {
             await file.delete();
           } catch (_) {}
@@ -4178,7 +4361,9 @@ class HomeViewModel extends ChangeNotifier {
     try {
       final dir = await getApplicationSupportDirectory();
       final file = File('${dir.path}/radarr_calendar_cache.json');
-      final content = jsonEncode(items.map((x) => _aggregatedItemToJson(x)).toList());
+      final content = jsonEncode(
+        items.map((x) => _aggregatedItemToJson(x)).toList(),
+      );
       await file.writeAsString(content, flush: true);
     } catch (e) {
       debugPrint('[RadarrCalendarCache] Failed to save: $e');
@@ -4192,9 +4377,13 @@ class HomeViewModel extends ChangeNotifier {
       if (await file.exists()) {
         final content = await file.readAsString();
         final list = jsonDecode(content) as List;
-        final items = list.map((x) => _aggregatedItemFromJson(x as Map<String, dynamic>)).toList();
+        final items = list
+            .map((x) => _aggregatedItemFromJson(x as Map<String, dynamic>))
+            .toList();
         if (_isStaleCalendarCache(items)) {
-          debugPrint('[SonarrCalendarCache] Old cache detected, invalidating to force fresh fetch');
+          debugPrint(
+            '[SonarrCalendarCache] Old cache detected, invalidating to force fresh fetch',
+          );
           try {
             await file.delete();
           } catch (_) {}
@@ -4212,7 +4401,9 @@ class HomeViewModel extends ChangeNotifier {
     try {
       final dir = await getApplicationSupportDirectory();
       final file = File('${dir.path}/sonarr_calendar_cache.json');
-      final content = jsonEncode(items.map((x) => _aggregatedItemToJson(x)).toList());
+      final content = jsonEncode(
+        items.map((x) => _aggregatedItemToJson(x)).toList(),
+      );
       await file.writeAsString(content, flush: true);
     } catch (e) {
       debugPrint('[SonarrCalendarCache] Failed to save: $e');
@@ -4220,11 +4411,7 @@ class HomeViewModel extends ChangeNotifier {
   }
 
   Map<String, dynamic> _aggregatedItemToJson(AggregatedItem item) {
-    return {
-      'id': item.id,
-      'serverId': item.serverId,
-      'rawData': item.rawData,
-    };
+    return {'id': item.id, 'serverId': item.serverId, 'rawData': item.rawData};
   }
 
   AggregatedItem _aggregatedItemFromJson(Map<String, dynamic> json) {
@@ -4240,104 +4427,114 @@ class HomeViewModel extends ChangeNotifier {
       final repo = await GetIt.instance.getAsync<SeerrRepository>();
       final now = DateTime.now();
       final start = now.toIso8601String().substring(0, 10);
-      final end = now.add(const Duration(days: 90)).toIso8601String().substring(0, 10);
+      final end = now
+          .add(const Duration(days: 90))
+          .toIso8601String()
+          .substring(0, 10);
 
       // The plugin fetches the Radarr calendar server side, so the API key stays on the server and
       // this still works when a remote client cant reach a LAN only Radarr.
       final results = await repo.getRadarrCalendar(start: start, end: end);
 
-      final enrichCompleters = await mapBounded(
-        results,
-        5,
-        (res) async {
-          if (res is! Map) return null;
-          final tmdbIdVal = res['tmdbId'];
-          if (tmdbIdVal == null || tmdbIdVal == 0) return null;
-          final tmdbId = tmdbIdVal.toString();
+      final enrichCompleters = await mapBounded(results, 5, (res) async {
+        if (res is! Map) return null;
+        final tmdbIdVal = res['tmdbId'];
+        if (tmdbIdVal == null || tmdbIdVal == 0) return null;
+        final tmdbId = tmdbIdVal.toString();
 
-          final title = res['title'] as String? ?? 'Unknown';
-          final overview = res['overview'] as String? ?? '';
-          final year = res['year'] as int?;
+        final title = res['title'] as String? ?? 'Unknown';
+        final overview = res['overview'] as String? ?? '';
+        final year = res['year'] as int?;
 
-          final inCinemasStr = res['inCinemas'] as String?;
-          final digitalReleaseStr = res['digitalRelease'] as String?;
-          final physicalReleaseStr = res['physicalRelease'] as String?;
+        final inCinemasStr = res['inCinemas'] as String?;
+        final digitalReleaseStr = res['digitalRelease'] as String?;
+        final physicalReleaseStr = res['physicalRelease'] as String?;
 
-          final inCinemas = inCinemasStr != null ? DateTime.tryParse(inCinemasStr) : null;
-          final digitalRelease = digitalReleaseStr != null ? DateTime.tryParse(digitalReleaseStr) : null;
-          final physicalRelease = physicalReleaseStr != null ? DateTime.tryParse(physicalReleaseStr) : null;
+        final inCinemas = inCinemasStr != null
+            ? DateTime.tryParse(inCinemasStr)
+            : null;
+        final digitalRelease = digitalReleaseStr != null
+            ? DateTime.tryParse(digitalReleaseStr)
+            : null;
+        final physicalRelease = physicalReleaseStr != null
+            ? DateTime.tryParse(physicalReleaseStr)
+            : null;
 
-          final allReleases = <DateTime>[];
-          if (inCinemas != null && inCinemas.isAfter(now.subtract(const Duration(days: 1)))) {
-            allReleases.add(inCinemas);
-          }
-          if (digitalRelease != null && digitalRelease.isAfter(now.subtract(const Duration(days: 1)))) {
-            allReleases.add(digitalRelease);
-          }
-          if (physicalRelease != null && physicalRelease.isAfter(now.subtract(const Duration(days: 1)))) {
-            allReleases.add(physicalRelease);
-          }
+        final allReleases = <DateTime>[];
+        if (inCinemas != null &&
+            inCinemas.isAfter(now.subtract(const Duration(days: 1)))) {
+          allReleases.add(inCinemas);
+        }
+        if (digitalRelease != null &&
+            digitalRelease.isAfter(now.subtract(const Duration(days: 1)))) {
+          allReleases.add(digitalRelease);
+        }
+        if (physicalRelease != null &&
+            physicalRelease.isAfter(now.subtract(const Duration(days: 1)))) {
+          allReleases.add(physicalRelease);
+        }
 
-          if (allReleases.isEmpty) return null;
+        if (allReleases.isEmpty) return null;
 
-          final sortedDates = allReleases..sort();
-          final defaultReleaseDate = sortedDates.first;
+        final sortedDates = allReleases..sort();
+        final defaultReleaseDate = sortedDates.first;
 
-          String? posterPath;
-          String? backdropPath;
-          final images = res['images'] as List?;
-          if (images != null) {
-            for (final img in images) {
-              if (img is! Map) continue;
-              final type = img['coverType'] as String?;
-              final remoteUrl = img['remoteUrl'] as String? ?? img['url'] as String?;
-              // Only external image URLs are used. A local arr image would need the API key and
-              // wouldnt be reachable from a remote client anyway.
-              if (remoteUrl != null && remoteUrl.startsWith('http')) {
-                if (type == 'poster') {
-                  posterPath = remoteUrl;
-                } else if (type == 'fanart') {
-                  backdropPath = remoteUrl;
-                }
+        String? posterPath;
+        String? backdropPath;
+        final images = res['images'] as List?;
+        if (images != null) {
+          for (final img in images) {
+            if (img is! Map) continue;
+            final type = img['coverType'] as String?;
+            final remoteUrl =
+                img['remoteUrl'] as String? ?? img['url'] as String?;
+            // Only external image URLs are used. A local arr image would need the API key and
+            // wouldnt be reachable from a remote client anyway.
+            if (remoteUrl != null && remoteUrl.startsWith('http')) {
+              if (type == 'poster') {
+                posterPath = remoteUrl;
+              } else if (type == 'fanart') {
+                backdropPath = remoteUrl;
               }
             }
           }
+        }
 
-          if (posterPath == null || posterPath.isEmpty) {
-            try {
-              final details = await repo.getMovieDetails(int.parse(tmdbId));
-              posterPath = _tmdbImageUrl(details.posterPath, 300) ?? '';
-              backdropPath = _tmdbImageUrl(details.backdropPath, 1280) ?? '';
-            } catch (_) {}
-          }
+        if (posterPath == null || posterPath.isEmpty) {
+          try {
+            final details = await repo.getMovieDetails(int.parse(tmdbId));
+            posterPath = _tmdbImageUrl(details.posterPath, 300) ?? '';
+            backdropPath = _tmdbImageUrl(details.backdropPath, 1280) ?? '';
+          } catch (_) {}
+        }
 
-          return _CalendarItemWithDate(
-            item: AggregatedItem(
-              id: tmdbId,
-              serverId: 'seerr',
-              rawData: {
-                'Name': title,
-                'Type': 'Movie',
-                'Overview': overview,
-                'PosterPath': posterPath,
-                'BackdropPath': backdropPath,
-                'ProductionYear': year,
-                'SeerrMediaType': 'movie',
-                'InCinemas': inCinemasStr,
-                'DigitalRelease': digitalReleaseStr,
-                'PhysicalRelease': physicalReleaseStr,
-                'CalendarDate': defaultReleaseDate.toIso8601String(),
-                'HasFile': res['hasFile'] == true,
-                'CacheVerV3': true,
-              },
-            ),
-            date: defaultReleaseDate,
-          );
-        },
-      );
+        return _CalendarItemWithDate(
+          item: AggregatedItem(
+            id: tmdbId,
+            serverId: 'seerr',
+            rawData: {
+              'Name': title,
+              'Type': 'Movie',
+              'Overview': overview,
+              'PosterPath': posterPath,
+              'BackdropPath': backdropPath,
+              'ProductionYear': year,
+              'SeerrMediaType': 'movie',
+              'InCinemas': inCinemasStr,
+              'DigitalRelease': digitalReleaseStr,
+              'PhysicalRelease': physicalReleaseStr,
+              'CalendarDate': defaultReleaseDate.toIso8601String(),
+              'HasFile': res['hasFile'] == true,
+              'CacheVerV3': true,
+            },
+          ),
+          date: defaultReleaseDate,
+        );
+      });
 
-      final calendarItems = enrichCompleters.whereType<_CalendarItemWithDate>().toList()
-        ..sort((a, b) => a.date.compareTo(b.date));
+      final calendarItems =
+          enrichCompleters.whereType<_CalendarItemWithDate>().toList()
+            ..sort((a, b) => a.date.compareTo(b.date));
 
       return calendarItems.map((c) => c.item).toList();
     } catch (e) {
@@ -4351,7 +4548,10 @@ class HomeViewModel extends ChangeNotifier {
       final repo = await GetIt.instance.getAsync<SeerrRepository>();
       final now = DateTime.now();
       final start = now.toIso8601String().substring(0, 10);
-      final end = now.add(const Duration(days: 90)).toIso8601String().substring(0, 10);
+      final end = now
+          .add(const Duration(days: 90))
+          .toIso8601String()
+          .substring(0, 10);
 
       // The plugin fetches the Sonarr calendar server side, so the API key stays on the server and
       // this still works when a remote client cant reach a LAN only Sonarr.
@@ -4368,7 +4568,9 @@ class HomeViewModel extends ChangeNotifier {
         final tvdbId = tvdbIdVal as int;
 
         final airDateUtcStr = res['airDateUtc'] as String?;
-        final airDateUtc = airDateUtcStr != null ? DateTime.tryParse(airDateUtcStr) : null;
+        final airDateUtc = airDateUtcStr != null
+            ? DateTime.tryParse(airDateUtcStr)
+            : null;
         if (airDateUtc == null) continue;
 
         // Every episode is kept, downloaded or not, so the row picks the one to
@@ -4426,7 +4628,8 @@ class HomeViewModel extends ChangeNotifier {
             for (final img in images) {
               if (img is! Map) continue;
               final type = img['coverType'] as String?;
-              final remoteUrl = img['remoteUrl'] as String? ?? img['url'] as String?;
+              final remoteUrl =
+                  img['remoteUrl'] as String? ?? img['url'] as String?;
               // Only external image URLs are used. A local arr image would need the API key and
               // wouldnt be reachable from a remote client anyway.
               if (remoteUrl != null && remoteUrl.startsWith('http')) {
@@ -4468,8 +4671,9 @@ class HomeViewModel extends ChangeNotifier {
         },
       );
 
-      final calendarItems = enrichCompleters.whereType<_CalendarItemWithDate>().toList()
-        ..sort((a, b) => a.date.compareTo(b.date));
+      final calendarItems =
+          enrichCompleters.whereType<_CalendarItemWithDate>().toList()
+            ..sort((a, b) => a.date.compareTo(b.date));
 
       return calendarItems.map((c) => c.item).toList();
     } catch (e) {
@@ -4493,14 +4697,20 @@ class HomeViewModel extends ChangeNotifier {
   static String _formatDateHuman(DateTime date) =>
       formatShortDate(date, locale: currentAppLocalizations().localeName);
 
-  Future<List<HomeRow>> _loadMergedCalendarRow({bool forceRefresh = false}) async {
+  Future<List<HomeRow>> _loadMergedCalendarRow({
+    bool forceRefresh = false,
+  }) async {
     try {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       // 1. Load Radarr items
-      final lastRadarrFetch = _prefs.get(UserPreferences.lastRadarrCalendarFetchTime);
+      final lastRadarrFetch = _prefs.get(
+        UserPreferences.lastRadarrCalendarFetchTime,
+      );
       final radarrCacheAge = nowMs - lastRadarrFetch;
-      final shouldFetchRadarr = forceRefresh || radarrCacheAge > const Duration(days: 1).inMilliseconds;
+      final shouldFetchRadarr =
+          forceRefresh ||
+          radarrCacheAge > const Duration(days: 1).inMilliseconds;
 
       List<AggregatedItem> radarrItems;
       if (shouldFetchRadarr) {
@@ -4519,15 +4729,22 @@ class HomeViewModel extends ChangeNotifier {
           if (fetched != null) {
             radarrItems = fetched;
             await _saveRadarrCalendarToCache(radarrItems);
-            await _prefs.set(UserPreferences.lastRadarrCalendarFetchTime, nowMs);
+            await _prefs.set(
+              UserPreferences.lastRadarrCalendarFetchTime,
+              nowMs,
+            );
           }
         }
       }
 
       // 2. Load Sonarr items
-      final lastSonarrFetch = _prefs.get(UserPreferences.lastSonarrCalendarFetchTime);
+      final lastSonarrFetch = _prefs.get(
+        UserPreferences.lastSonarrCalendarFetchTime,
+      );
       final sonarrCacheAge = nowMs - lastSonarrFetch;
-      final shouldFetchSonarr = forceRefresh || sonarrCacheAge > const Duration(days: 1).inMilliseconds;
+      final shouldFetchSonarr =
+          forceRefresh ||
+          sonarrCacheAge > const Duration(days: 1).inMilliseconds;
 
       List<AggregatedItem> sonarrItems;
       if (shouldFetchSonarr) {
@@ -4546,7 +4763,10 @@ class HomeViewModel extends ChangeNotifier {
           if (fetched != null) {
             sonarrItems = fetched;
             await _saveSonarrCalendarToCache(sonarrItems);
-            await _prefs.set(UserPreferences.lastSonarrCalendarFetchTime, nowMs);
+            await _prefs.set(
+              UserPreferences.lastSonarrCalendarFetchTime,
+              nowMs,
+            );
           }
         }
       }
@@ -4567,7 +4787,7 @@ class HomeViewModel extends ChangeNotifier {
           title: 'Upcoming Releases',
           rowType: HomeRowType.pluginDynamic,
           items: mergedItems,
-        )
+        ),
       ];
     } catch (e) {
       debugPrint('[MergedCalendar] Failed to load merged calendar: $e');
@@ -4576,10 +4796,13 @@ class HomeViewModel extends ChangeNotifier {
   }
 
   Future<void> _checkAndTriggerDailyExternalRowsRefresh() async {
-    final lastRefreshMs = _prefs.get(UserPreferences.lastExternalRowsRefreshTime);
+    final lastRefreshMs = _prefs.get(
+      UserPreferences.lastExternalRowsRefreshTime,
+    );
     final now = DateTime.now();
     final lastRefreshDate = DateTime.fromMillisecondsSinceEpoch(lastRefreshMs);
-    final isDifferentDay = lastRefreshMs == 0 ||
+    final isDifferentDay =
+        lastRefreshMs == 0 ||
         now.year != lastRefreshDate.year ||
         now.month != lastRefreshDate.month ||
         now.day != lastRefreshDate.day ||
@@ -4587,9 +4810,14 @@ class HomeViewModel extends ChangeNotifier {
 
     if (!isDifferentDay) return;
 
-    debugPrint('[DailyRefresh] Day changed or first run. Triggering background cache refresh of enabled lists...');
+    debugPrint(
+      '[DailyRefresh] Day changed or first run. Triggering background cache refresh of enabled lists...',
+    );
 
-    await _prefs.set(UserPreferences.lastExternalRowsRefreshTime, now.millisecondsSinceEpoch);
+    await _prefs.set(
+      UserPreferences.lastExternalRowsRefreshTime,
+      now.millisecondsSinceEpoch,
+    );
     _seasonalMemo = null;
 
     unawaited(() async {
@@ -4604,12 +4832,15 @@ class HomeViewModel extends ChangeNotifier {
         final customService = GetIt.instance<CustomExternalListsService>();
         final configs = _prefs.homeSectionsConfig;
         for (final config in configs) {
-          if (config.pluginSource == HomeSectionPluginSource.custom && config.enabled) {
+          if (config.pluginSource == HomeSectionPluginSource.custom &&
+              config.enabled) {
             futures.add(() async {
               try {
                 await customService.fetchCustomRow(config, forceRefresh: true);
               } catch (e) {
-                debugPrint('[DailyRefresh] Failed to refresh custom row ${config.pluginSection}: $e');
+                debugPrint(
+                  '[DailyRefresh] Failed to refresh custom row ${config.pluginSection}: $e',
+                );
               }
             }());
           }
@@ -4617,7 +4848,9 @@ class HomeViewModel extends ChangeNotifier {
 
         if (futures.isNotEmpty) {
           await Future.wait(futures);
-          debugPrint('[DailyRefresh] Background cache refresh complete. Reloading HomeViewModel rows...');
+          debugPrint(
+            '[DailyRefresh] Background cache refresh complete. Reloading HomeViewModel rows...',
+          );
           await load(preserveExisting: true);
         }
       } catch (e) {
