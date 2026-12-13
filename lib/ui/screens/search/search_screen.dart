@@ -207,6 +207,7 @@ class _SearchScreenState extends State<SearchScreen>
     if (_tabCount > 0 && query != _tabSelectionQuery) {
       _tabSelectionQuery = query;
       _tabPicked = false;
+      _filterId = null;
       _selectedTab = _defaultTab;
     } else if (widget.preferRequests && requestsArrived && !_tabPicked) {
       // The request results came after the library's.
@@ -274,15 +275,17 @@ class _SearchScreenState extends State<SearchScreen>
   Object? _currentGridFirstId() {
     if (_tabIsAll(_selectedTab)) return null;
     if (_tabIsSeerr(_selectedTab)) {
-      return _vm.seerrResults.isEmpty ? null : _vm.seerrResults.first.id;
+      return _view.seerr.isEmpty ? null : _view.seerr.first.id;
     }
     if (_tabIsGames(_selectedTab)) {
       return _vm.gameResults.isEmpty ? null : _vm.gameResults.first.game.id;
     }
     final gi = _groupIndex(_selectedTab);
-    if (gi >= 0 && gi < _vm.results.length) {
-      final items = _vm.results[gi].items;
-      return items.isEmpty ? null : items.first.id;
+    if (gi >= 0 && gi < _view.groups.length) {
+      final items = _view.groups[gi].items;
+      if (items.isNotEmpty) return items.first.id;
+      final extra = _view.requestableFor(_view.groups[gi]);
+      return extra.isEmpty ? null : extra.first.id;
     }
     return null;
   }
@@ -373,7 +376,7 @@ class _SearchScreenState extends State<SearchScreen>
   // Gated here rather than at the render, because every tab index predicate
   // is derived from this.
   bool get _hasSeerr =>
-      _vm.seerrResults.isNotEmpty &&
+      _view.seerr.isNotEmpty &&
       !GetIt.instance<UserPreferences>().get(UserPreferences.kidsModeEnabled);
   bool get _hasGames => _vm.gameResults.isNotEmpty;
 
@@ -385,11 +388,156 @@ class _SearchScreenState extends State<SearchScreen>
       _vm.smartResults.items.isNotEmpty || _smartSeerr.isNotEmpty;
 
   int get _tabCount {
+    final groups = _view.groups;
+    // A filter that hides every result keeps the tabs and chips up, so it can
+    // be turned off again.
     final hasContent =
-        _vm.results.isNotEmpty || _hasSeerr || _hasGames || _hasSmart;
+        groups.isNotEmpty ||
+        _hasSeerr ||
+        _hasGames ||
+        _hasSmart ||
+        (_filterId != null && _view.filters.isNotEmpty);
     return hasContent
-        ? 1 + _vm.results.length + (_hasSeerr ? 1 : 0) + (_hasGames ? 1 : 0)
+        ? 1 + groups.length + (_hasSeerr ? 1 : 0) + (_hasGames ? 1 : 0)
         : 0;
+  }
+
+  // ---- Filters, remakes and the Movies and Series tabs ----
+
+  /// The chip that is on, by [SearchFilter.id].
+  String? _filterId;
+  _SearchView? _viewCache;
+  (Object, Object, String?, bool)? _viewKey;
+
+  /// The results as the screen shows them: narrowed by the chip that is on,
+  /// with the Movies and Series tabs also holding what can be requested.
+  _SearchView get _view {
+    final kids = GetIt.instance<UserPreferences>().get(
+      UserPreferences.kidsModeEnabled,
+    );
+    final key = (_vm.results, _vm.seerrResults, _filterId, kids);
+    if (_viewCache != null && _viewKey == key) return _viewCache!;
+    _viewKey = key;
+    return _viewCache = _SearchView.build(
+      results: _vm.results,
+      seerr: kids ? const [] : _vm.seerrResults,
+      filterId: _filterId,
+    );
+  }
+
+  final List<FocusNode> _filterChipNodes = [];
+
+  FocusNode _filterChipNode(int index) {
+    while (_filterChipNodes.length <= index) {
+      _filterChipNodes.add(
+        FocusNode(debugLabel: 'search_filter_${_filterChipNodes.length}'),
+      );
+    }
+    return _filterChipNodes[index];
+  }
+
+  /// Up out of the results lands on the chips when they are shown, otherwise
+  /// on the tabs.
+  void _focusAboveResults() {
+    if (_view.filters.isNotEmpty) {
+      _filterChipNode(0).requestFocus();
+    } else {
+      _tabsFocusNode.requestFocus();
+    }
+  }
+
+  Widget _filterChip(SearchFilter filter, int index, AppLocalizations l10n) {
+    final selected = filter.id == _filterId;
+    final count = _view.filters.length;
+    final label = filter.anime
+        ? l10n.searchAnimeFilter
+        : l10n.searchDecadeFilter('${filter.decade}');
+    final focusColor = Color(
+      _userPreferences.get(UserPreferences.focusColor).colorValue,
+    );
+    return Focus(
+      focusNode: _filterChipNode(index),
+      onKeyEvent: (node, event) {
+        if (!event.isActionable) return KeyEventResult.ignored;
+        final key = event.logicalKey;
+        if (key.isLeftKey) {
+          if (index > 0) {
+            _filterChipNode(index - 1).requestFocus();
+            return KeyEventResult.handled;
+          }
+          return _tryFocusSidebar()
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
+        }
+        if (key.isRightKey) {
+          if (index < count - 1) _filterChipNode(index + 1).requestFocus();
+          return KeyEventResult.handled;
+        }
+        if (key.isUpKey) {
+          _tabsFocusNode.requestFocus();
+          return KeyEventResult.handled;
+        }
+        if (key.isDownKey) {
+          _focusFirstResult();
+          return KeyEventResult.handled;
+        }
+        if (event is KeyDownEvent && key.isSelectKey) {
+          _toggleFilter(filter.id);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: Builder(
+        builder: (context) {
+          final focused = Focus.of(context).hasFocus;
+          return GestureDetector(
+            onTap: () => _toggleFilter(filter.id),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? AppColorScheme.onSurface.withAlpha(220)
+                      : AppColorScheme.onSurface.withAlpha(20),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: focused
+                        ? focusColor
+                        : AppColorScheme.onSurface.withAlpha(selected ? 0 : 40),
+                    width: focused ? 2 : 1,
+                  ),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: selected
+                        ? AppColorScheme.background
+                        : AppColorScheme.onSurface.withAlpha(220),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _toggleFilter(String id) {
+    setState(() => _filterId = _filterId == id ? null : id);
+    cleanupGridFocusNodes(_currentTabItemCount());
+    _lastGridCount = -1;
+    _lastGridFirstId = null;
+    if (_resultsScrollController.hasClients) {
+      _resultsScrollController.jumpTo(0);
+    }
   }
 
   // Names the tabs in the order _buildResults labels them.
@@ -397,12 +545,12 @@ class _SearchScreenState extends State<SearchScreen>
       ? const []
       : [
           'all',
-          for (final group in _vm.results) group.itemTypes.first,
+          for (final group in _view.groups) group.itemTypes.first,
           if (_hasSeerr) 'seerr',
           if (_hasGames) 'games',
         ];
 
-  int get _seerrTabIndex => 1 + _vm.results.length;
+  int get _seerrTabIndex => 1 + _view.groups.length;
 
   bool _tabIsSeerr(int index) => _hasSeerr && index == _seerrTabIndex;
 
@@ -521,7 +669,7 @@ class _SearchScreenState extends State<SearchScreen>
     }
     if (key.isUpKey) {
       if (index < columns) {
-        _tabsFocusNode.requestFocus();
+        _focusAboveResults();
         return KeyEventResult.handled;
       }
       _focusGridCell(index - columns);
@@ -627,6 +775,9 @@ class _SearchScreenState extends State<SearchScreen>
     _searchInputFocus.dispose();
     _resultsScrollController.dispose();
     _tabsFocusNode.dispose();
+    for (final node in _filterChipNodes) {
+      node.dispose();
+    }
     for (final node in _allRowNodes.values) {
       node.dispose();
     }
@@ -977,6 +1128,8 @@ class _SearchScreenState extends State<SearchScreen>
     _coordinator.entries = [
       RowFocusEntry.node(_fieldNode),
       if (_tabCount > 0) RowFocusEntry.node(_tabsFocusNode),
+      if (_tabCount > 0 && _view.filters.isNotEmpty)
+        RowFocusEntry.node(_filterChipNode(0)),
     ];
 
     final topbar =
@@ -1148,11 +1301,12 @@ class _SearchScreenState extends State<SearchScreen>
 
   int _currentTabItemCount() {
     if (_tabIsAll(_selectedTab)) return 0;
-    if (_tabIsSeerr(_selectedTab)) return _vm.seerrResults.length;
+    if (_tabIsSeerr(_selectedTab)) return _view.seerr.length;
     if (_tabIsGames(_selectedTab)) return _vm.gameResults.length;
     final gi = _groupIndex(_selectedTab);
-    if (gi >= 0 && gi < _vm.results.length) {
-      return _vm.results[gi].items.length;
+    if (gi >= 0 && gi < _view.groups.length) {
+      final group = _view.groups[gi];
+      return group.items.length + _view.requestableFor(group).length;
     }
     return 0;
   }
@@ -1166,17 +1320,19 @@ class _SearchScreenState extends State<SearchScreen>
     final seerrLabel = GetIt.instance<SeerrPreferences>().labelOrDefault(
       l10n.searchToRequest,
     );
+    final view = _view;
     final totalCount =
-        _vm.results.fold<int>(0, (s, g) => s + g.items.length) +
-        _vm.seerrResults.length +
+        view.groups.fold<int>(0, (s, g) => s + g.items.length) +
+        view.seerr.length +
         _vm.gameResults.length +
         _vm.smartResults.items.length +
         _smartSeerr.length;
     final labels = <String>[
       '${l10n.all}: $totalCount',
-      for (final group in _vm.results)
-        '${localizeSearchGroupTitle(group.title, l10n)}: ${group.items.length}',
-      if (_hasSeerr) '$seerrLabel: ${_vm.seerrResults.length}',
+      for (final group in view.groups)
+        '${localizeSearchGroupTitle(group.title, l10n)}: '
+            '${group.items.length + view.requestableFor(group).length}',
+      if (_hasSeerr) '$seerrLabel: ${view.seerr.length}',
       if (_hasGames) '${l10n.games}: ${_vm.gameResults.length}',
     ];
 
@@ -1211,6 +1367,23 @@ class _SearchScreenState extends State<SearchScreen>
             },
           ),
         ),
+        if (view.filters.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPadding,
+              8,
+              horizontalPadding,
+              4,
+            ),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < view.filters.length; i++)
+                  _filterChip(view.filters[i], i, l10n),
+              ],
+            ),
+          ),
         Expanded(
           child: _tabIsAll(_selectedTab)
               ? _buildAllRows(horizontalPadding)
@@ -1328,7 +1501,7 @@ class _SearchScreenState extends State<SearchScreen>
     }
     if (key.isUpKey) {
       if (row == 0) {
-        _tabsFocusNode.requestFocus();
+        _focusAboveResults();
       } else {
         _focusAllCard(row - 1, col.clamp(0, rowLens[row - 1] - 1));
       }
@@ -1352,7 +1525,7 @@ class _SearchScreenState extends State<SearchScreen>
     final intent = SearchIntent.parse(_vm.query);
     final library = <AggregatedItem>[];
     final kinds = <String>{};
-    for (final g in _vm.results) {
+    for (final g in _view.groups) {
       final type = g.itemTypes.first;
       if (type != 'Movie' && type != 'Series') continue;
       if (intent.mediaType != null &&
@@ -1367,13 +1540,13 @@ class _SearchScreenState extends State<SearchScreen>
       library.addAll(matching);
     }
     final onServer = {
-      for (final g in _vm.results)
+      for (final g in _view.groups)
         for (final item in g.items)
           if (item.tmdbId != null) item.tmdbId!,
     };
     final requestable = !_hasSeerr
         ? const <SeerrDiscoverItem>[]
-        : _vm.seerrResults
+        : _view.seerrRow
               .where(
                 (s) =>
                     (s.mediaType == 'movie' || s.mediaType == 'tv') &&
@@ -1408,7 +1581,8 @@ class _SearchScreenState extends State<SearchScreen>
     final cardFocusExpansion = prefs.get(UserPreferences.cardFocusExpansion);
     final l10n = AppLocalizations.of(context);
 
-    final groups = _vm.results;
+    final groups = _view.groups.where((g) => g.items.isNotEmpty).toList();
+    final seerrRow = _view.seerrRow;
 
     final hasSeerr = _hasSeerr;
     final hasGames = _vm.gameResults.isNotEmpty;
@@ -1441,7 +1615,7 @@ class _SearchScreenState extends State<SearchScreen>
       'top' => top.length,
       'smart' => smartItems.length,
       'smart_seerr' => smartSeerr.length,
-      'seerr' => _vm.seerrResults.length,
+      'seerr' => seerrRow.length,
       'games' => _vm.gameResults.length,
       _ => groups.firstWhere((g) => g.itemTypes.first == id).items.length,
     };
@@ -1539,7 +1713,7 @@ class _SearchScreenState extends State<SearchScreen>
             ),
             rowHeight: cardWidth / (2 / 3) + 56,
             children: [
-              for (var c = 0; c < _vm.seerrResults.length; c++)
+              for (var c = 0; c < seerrRow.length; c++)
                 _buildAllSeerrCard(
                   row,
                   c,
@@ -1580,6 +1754,7 @@ class _SearchScreenState extends State<SearchScreen>
             children: [
               for (var c = 0; c < group.items.length; c++)
                 _buildAllItemCard(
+                  groups,
                   row,
                   g,
                   c,
@@ -1609,6 +1784,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Widget _buildAllItemCard(
+    List<SearchResultGroup> groups,
     int row,
     int groupIndex,
     int col,
@@ -1619,7 +1795,7 @@ class _SearchScreenState extends State<SearchScreen>
     bool cardFocusExpansion,
   ) {
     return _resultItemCard(
-      item: _vm.results[groupIndex].items[col],
+      item: groups[groupIndex].items[col],
       width: cardWidth,
       ar: ar,
       focusColor: focusColor,
@@ -1638,7 +1814,7 @@ class _SearchScreenState extends State<SearchScreen>
     bool cardFocusExpansion,
   ) {
     return _seerrResultCard(
-      item: _vm.seerrResults[col],
+      item: _view.seerrRow[col],
       width: cardWidth,
       focusColor: focusColor,
       cardFocusExpansion: cardFocusExpansion,
@@ -1774,9 +1950,15 @@ class _SearchScreenState extends State<SearchScreen>
     final yearStr = (year != null && year.length >= 4)
         ? year.substring(0, 4)
         : null;
+    final others = _view.otherVersions[item.id] ?? 0;
+    final more = others > 0
+        ? AppLocalizations.of(context).searchOtherVersions(others)
+        : null;
     return MediaCard(
       title: item.displayTitle,
-      subtitle: yearStr,
+      subtitle: more == null
+          ? yearStr
+          : (yearStr == null ? more : '$yearStr · $more'),
       imageUrl: item.posterPath != null
           ? '$_tmdbPosterBase${item.posterPath}'
           : null,
@@ -1811,11 +1993,12 @@ class _SearchScreenState extends State<SearchScreen>
     final count = _currentTabItemCount();
     if (count == 0) return const SizedBox.shrink();
 
-    final imageAspect = (isSeerr || isGames)
+    final group = (isSeerr || isGames)
+        ? null
+        : _view.groups[_groupIndex(_selectedTab)];
+    final imageAspect = group == null || group.items.isEmpty
         ? 2 / 3
-        : MediaCard.aspectRatioForType(
-            _vm.results[_groupIndex(_selectedTab)].items.first.type,
-          );
+        : MediaCard.aspectRatioForType(group.items.first.type);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1883,7 +2066,25 @@ class _SearchScreenState extends State<SearchScreen>
     Color focusColor,
     bool cardFocusExpansion,
   ) {
-    final item = _vm.results[_groupIndex(_selectedTab)].items[index];
+    final group = _view.groups[_groupIndex(_selectedTab)];
+    // The Movies and Series tabs go on from the library to what can be
+    // requested.
+    if (index >= group.items.length) {
+      return _seerrResultCard(
+        item: _view.requestableFor(group)[index - group.items.length],
+        width: cellWidth,
+        focusColor: focusColor,
+        cardFocusExpansion: cardFocusExpansion,
+        focusNode: getGridItemFocusNode(index),
+        onNavKey: (node, event) => _onGridKey(
+          index: index,
+          columns: columns,
+          count: count,
+          event: event,
+        ),
+      );
+    }
+    final item = group.items[index];
     final ar = MediaCard.aspectRatioForType(item.type);
     return _resultItemCard(
       item: item,
@@ -1910,7 +2111,7 @@ class _SearchScreenState extends State<SearchScreen>
     bool cardFocusExpansion,
   ) {
     return _seerrResultCard(
-      item: _vm.seerrResults[index],
+      item: _view.seerr[index],
       width: cellWidth,
       focusColor: focusColor,
       cardFocusExpansion: cardFocusExpansion,
@@ -2049,6 +2250,125 @@ class _ListeningPulseState extends State<_ListeningPulse>
           ),
         );
       },
+    );
+  }
+}
+
+/// The search results as the screen shows them, rebuilt only when the results
+/// or the chip that is on change.
+class _SearchView {
+  _SearchView._({
+    required this.groups,
+    required this.seerr,
+    required this.seerrRow,
+    required this.otherVersions,
+    required this.filters,
+    required this.requestableByType,
+  });
+
+  /// Library groups after the chip, with Movies and Series added when only
+  /// requestable titles answered.
+  final List<SearchResultGroup> groups;
+
+  /// Every request result after the chip, for the requests tab.
+  final List<SeerrDiscoverItem> seerr;
+
+  /// One card per title for the rows, remakes folded into the first.
+  final List<SeerrDiscoverItem> seerrRow;
+
+  /// How many remakes each row card stands for, by Seerr id.
+  final Map<int, int> otherVersions;
+  final List<SearchFilter> filters;
+  final Map<String, List<SeerrDiscoverItem>> requestableByType;
+
+  /// What the Movies or Series tab lists after the library.
+  List<SeerrDiscoverItem> requestableFor(SearchResultGroup group) =>
+      requestableByType[group.itemTypes.first] ?? const [];
+
+  static FilterableTitle? _libraryTitle(AggregatedItem item) =>
+      item.type == 'Movie' || item.type == 'Series'
+      ? (year: item.productionYear, anime: libraryLooksAnime(item.genres))
+      : null;
+
+  static FilterableTitle? _requestTitle(SeerrDiscoverItem item) =>
+      item.mediaType == 'movie' || item.mediaType == 'tv'
+      ? (
+          year: yearOfDate(item.releaseDate ?? item.firstAirDate),
+          anime: requestLooksAnime(item.genreIds, item.originalLanguage),
+        )
+      : null;
+
+  factory _SearchView.build({
+    required List<SearchResultGroup> results,
+    required List<SeerrDiscoverItem> seerr,
+    required String? filterId,
+  }) {
+    final filters = availableSearchFilters([
+      for (final g in results)
+        for (final item in g.items) ?_libraryTitle(item),
+      for (final item in seerr) ?_requestTitle(item),
+    ]);
+    final filter = filters.where((f) => f.id == filterId).firstOrNull;
+    var groups = filter == null
+        ? results
+        : [
+            for (final g in results)
+              g.copyWith(
+                items: [
+                  for (final item in g.items)
+                    if (filter.passes(_libraryTitle(item))) item,
+                ],
+              ),
+          ].where((g) => g.items.isNotEmpty).toList();
+    final shownSeerr = filter == null
+        ? seerr
+        : [
+            for (final item in seerr)
+              if (filter.passes(_requestTitle(item))) item,
+          ];
+    final grouped = groupVersions(
+      shownSeerr,
+      (SeerrDiscoverItem s) => versionKey(s.mediaType, s.title ?? s.name),
+    );
+    final onServer = {
+      for (final g in results)
+        for (final item in g.items)
+          if (item.tmdbId != null) item.tmdbId!,
+    };
+    List<SeerrDiscoverItem> requestable(String mediaType) => [
+      for (final s in shownSeerr)
+        if (s.mediaType == mediaType &&
+            !onServer.contains(s.id.toString()) &&
+            s.mediaInfo?.jellyfinMediaId == null)
+          s,
+    ];
+    final requestableByType = {
+      'Movie': requestable('movie'),
+      'Series': requestable('tv'),
+    };
+    // A Movies or Series tab with only titles to request still gets a tab,
+    // ahead of the other groups.
+    final missing = [
+      for (final (type, title) in [
+        // Titles that localizeSearchGroupTitle translates.
+        ('Movie', 'Movies'),
+        ('Series', 'Series'),
+      ])
+        if (requestableByType[type]!.isNotEmpty &&
+            !groups.any((g) => g.itemTypes.first == type))
+          SearchResultGroup(title: title, itemTypes: [type]),
+    ];
+    if (missing.isNotEmpty) groups = [...missing, ...groups];
+    return _SearchView._(
+      groups: groups,
+      seerr: shownSeerr,
+      seerrRow: [for (final (lead, _) in grouped) lead],
+      otherVersions: {
+        for (final (lead, others) in grouped)
+          if (others.isNotEmpty) lead.id: others.length,
+      },
+      filters: filters,
+      requestableByType: requestableByType,
     );
   }
 }

@@ -159,3 +159,78 @@ List<T> rankBy<T>(Iterable<T> items, double Function(T) score) {
 /// where smart search leads. A shorter query is usually a title.
 bool queryLooksDescriptive(String text) =>
     text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length >= 4;
+
+/// The year a Seerr date such as "2013-11-27" falls in.
+int? yearOfDate(String? date) => date != null && date.length >= 4
+    ? int.tryParse(date.substring(0, 4))
+    : null;
+
+/// Seerr's anime: Animation from Japan.
+bool requestLooksAnime(List<int> genreIds, String? originalLanguage) =>
+    genreIds.contains(_animationGenre) && originalLanguage == 'ja';
+
+/// The library has no country to go by, so any animation counts.
+bool libraryLooksAnime(Iterable<String> genres) => genres.any((g) {
+  final folded = foldForSearch(g);
+  return folded.contains('anime') || folded.contains('anima');
+});
+
+/// What a filter needs to know about a movie or show.
+typedef FilterableTitle = ({int? year, bool anime});
+
+/// A chip that narrows the results to a decade or to anime.
+class SearchFilter {
+  const SearchFilter.decade(int this.decade) : anime = false;
+  const SearchFilter.anime() : decade = null, anime = true;
+
+  final int? decade;
+  final bool anime;
+
+  String get id => anime ? 'anime' : 'decade:$decade';
+
+  /// People, episodes and songs have no decade of their own, so a filter
+  /// hides them: [title] is null for those.
+  bool passes(FilterableTitle? title) {
+    if (title == null) return false;
+    if (anime) return title.anime;
+    return title.year != null && title.year! ~/ 10 * 10 == decade;
+  }
+}
+
+/// Decade chips when the titles span more than one decade, and an anime chip
+/// when some but not all of them are anime. A chip that would keep everything
+/// or nothing is left out.
+List<SearchFilter> availableSearchFilters(Iterable<FilterableTitle> titles) {
+  final all = titles.toList();
+  final decades = {
+    for (final t in all)
+      if (t.year != null) t.year! ~/ 10 * 10,
+  }.toList()..sort();
+  final anime = all.where((t) => t.anime).length;
+  return [
+    if (decades.length > 1)
+      for (final d in decades) SearchFilter.decade(d),
+    if (anime > 0 && anime < all.length) const SearchFilter.anime(),
+  ];
+}
+
+/// Folds remakes and other titles with the same name and kind into the first
+/// one, which keeps its place. Each lead comes with the versions folded into
+/// it, so a card can say "+1 version".
+List<(T, List<T>)> groupVersions<T>(Iterable<T> items, String Function(T) key) {
+  final byKey = <String, (T, List<T>)>{};
+  for (final item in items) {
+    final k = key(item);
+    final lead = byKey[k];
+    if (lead != null) {
+      lead.$2.add(item);
+    } else {
+      byKey[k] = (item, <T>[]);
+    }
+  }
+  return byKey.values.toList();
+}
+
+/// The name a remake shares with the original, for [groupVersions].
+String versionKey(String? mediaType, String? title) =>
+    '${mediaType ?? ''}|${searchWords(title ?? '').join(' ')}';

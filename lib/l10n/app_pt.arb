@@ -9446,5 +9446,8 @@
         "description": "Sidebar style: the standard rail that grows into a labeled list"
     },
   "searchTopResults": "Melhores resultados",
-  "searchToRequest": "Para pedir"
+  "searchToRequest": "Para pedir",
+  "searchOtherVersions": "{count, plural, =1{+1 versão} other{+{count} versões}}",
+  "searchDecadeFilter": "Anos {decade}",
+  "searchAnimeFilter": "Anime"
 }

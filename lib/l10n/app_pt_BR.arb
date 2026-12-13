@@ -14949,5 +14949,8 @@
   "showWatchlistButtonSubtitle": "Abre pela barra de navegação os títulos que você salvou para ver depois",
   "watchlistEmpty": "Sua lista está vazia",
   "watchlistRemoved": "{title} saiu da sua lista",
-  "undo": "Desfazer"
+  "undo": "Desfazer",
+  "searchOtherVersions": "{count, plural, =1{+1 versão} other{+{count} versões}}",
+  "searchDecadeFilter": "Anos {decade}",
+  "searchAnimeFilter": "Anime"
 }

@@ -394,6 +394,67 @@ void main() {
     await settle();
   });
 
+  testWidgets(
+    'remakes share a card, Movies lists what to request, a chip narrows',
+    (tester) async {
+      PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+      GetIt.instance.registerSingletonAsync<SeerrRepository>(
+        () async => _FakeSeerrRepository([
+          SeerrDiscoverItem.fromJson(const {
+            'id': 21,
+            'mediaType': 'movie',
+            'title': 'One',
+            'releaseDate': '2003-11-21',
+            'voteCount': 10000,
+          }),
+          SeerrDiscoverItem.fromJson(const {
+            'id': 22,
+            'mediaType': 'movie',
+            'title': 'One',
+            'releaseDate': '2013-11-27',
+            'voteCount': 2000,
+          }),
+        ]),
+      );
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const SearchScreen(initialQuery: 'one'),
+        ),
+      );
+      Future<void> settle() => tester.pump(const Duration(seconds: 1));
+      for (var i = 0; i < 3; i++) {
+        await settle();
+      }
+
+      // The library movie and both versions to request.
+      expect(find.text('Movies: 3'), findsOneWidget);
+      expect(find.text('To request: 2'), findsOneWidget);
+      // The rows show the 2003 film once, standing for the remake too.
+      expect(find.text('2003 · +1 version'), findsWidgets);
+      expect(find.text('2013'), findsNothing);
+
+      await tester.tap(find.text('2010s'));
+      await settle();
+      expect(find.text('To request: 1'), findsOneWidget);
+      expect(find.text('2013'), findsWidgets);
+      // The library movie has no year, so the decade hides it.
+      expect(find.text('Movie One'), findsNothing);
+
+      // The same chip again shows everything.
+      await tester.tap(find.text('2010s'));
+      await settle();
+      expect(find.text('To request: 2'), findsOneWidget);
+
+      itemsApi.people!.complete({'Items': []});
+      await settle();
+    },
+  );
+
   // The mic is the trailing icon in the pill, so right reaches it and left
   // comes back.
   testWidgets('TV D-pad moves from the field to the mic and back', (

@@ -18085,6 +18085,19 @@ class AppLocalizationsFi extends AppLocalizations {
       'Näytä tulevien jaksojen ja elokuvien kalenteri navigointipalkissa';
 
   @override
+  String get navWatchlist => 'Watchlist';
+
+  @override
+  String get showWatchlistButton => 'Show Watchlist Button';
+
+  @override
+  String get showWatchlistButtonSubtitle =>
+      'Open the titles you saved to watch later from the navigation bar';
+
+  @override
+  String get watchlistEmpty => 'Your watchlist is empty';
+
+  @override
   String get calendarFullCalendar => 'Koko kalenteri';
 
   @override
@@ -19128,4 +19141,31 @@ class AppLocalizationsFi extends AppLocalizations {
 
   @override
   String get searchToRequest => 'To request';
+
+  @override
+  String watchlistRemoved(String title) {
+    return '$title was removed from your Watchlist';
+  }
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String searchOtherVersions(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '+$count versions',
+      one: '+1 version',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String searchDecadeFilter(String decade) {
+    return '${decade}s';
+  }
+
+  @override
+  String get searchAnimeFilter => 'Anime';
 }

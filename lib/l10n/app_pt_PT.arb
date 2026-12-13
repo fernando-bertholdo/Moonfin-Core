@@ -13944,5 +13944,8 @@
         "description": "Title of a row a Silo server offers for Home"
     },
   "searchTopResults": "Melhores resultados",
-  "searchToRequest": "Para pedir"
+  "searchToRequest": "Para pedir",
+  "searchOtherVersions": "{count, plural, =1{+1 versão} other{+{count} versões}}",
+  "searchDecadeFilter": "Anos {decade}",
+  "searchAnimeFilter": "Anime"
 }

@@ -30947,6 +30947,30 @@ abstract class AppLocalizations {
   /// **'Show the calendar of upcoming episodes and movies in the navigation bar'**
   String get showCalendarButtonSubtitle;
 
+  /// Name of the Seerr watchlist screen, on the navigation bar button and as the screen title
+  ///
+  /// In en, this message translates to:
+  /// **'Watchlist'**
+  String get navWatchlist;
+
+  /// Settings toggle that adds the Watchlist button to the navigation bar
+  ///
+  /// In en, this message translates to:
+  /// **'Show Watchlist Button'**
+  String get showWatchlistButton;
+
+  /// Subtitle of the Show Watchlist Button setting
+  ///
+  /// In en, this message translates to:
+  /// **'Open the titles you saved to watch later from the navigation bar'**
+  String get showWatchlistButtonSubtitle;
+
+  /// Empty state of the Watchlist screen
+  ///
+  /// In en, this message translates to:
+  /// **'Your watchlist is empty'**
+  String get watchlistEmpty;
+
   /// Button on the calendar that opens the month grid
   ///
   /// In en, this message translates to:
@@ -32716,6 +32740,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'To request'**
   String get searchToRequest;
+
+  /// Snackbar after taking a title off the Watchlist
+  ///
+  /// In en, this message translates to:
+  /// **'{title} was removed from your Watchlist'**
+  String watchlistRemoved(String title);
+
+  /// Snackbar action that reverts the last change
+  ///
+  /// In en, this message translates to:
+  /// **'Undo'**
+  String get undo;
+
+  /// Next to the year on a search card that stands for remakes with the same title too
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{+1 version} other{+{count} versions}}'**
+  String searchOtherVersions(int count);
+
+  /// Search filter chip that keeps titles from one decade, e.g. 1980s
+  ///
+  /// In en, this message translates to:
+  /// **'{decade}s'**
+  String searchDecadeFilter(String decade);
+
+  /// Search filter chip that keeps only anime
+  ///
+  /// In en, this message translates to:
+  /// **'Anime'**
+  String get searchAnimeFilter;
 }
 
 class _AppLocalizationsDelegate

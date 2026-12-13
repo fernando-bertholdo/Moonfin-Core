@@ -18731,5 +18731,11 @@
   "watchlistRemoved": "{title} was removed from your Watchlist",
   "@watchlistRemoved": {"description": "Snackbar after taking a title off the Watchlist", "placeholders": {"title": {"type": "String"}}},
   "undo": "Undo",
-  "@undo": {"description": "Snackbar action that reverts the last change"}
+  "@undo": {"description": "Snackbar action that reverts the last change"},
+  "searchOtherVersions": "{count, plural, =1{+1 version} other{+{count} versions}}",
+  "@searchOtherVersions": {"description": "Next to the year on a search card that stands for remakes with the same title too", "placeholders": {"count": {"type": "int"}}},
+  "searchDecadeFilter": "{decade}s",
+  "@searchDecadeFilter": {"description": "Search filter chip that keeps titles from one decade, e.g. 1980s", "placeholders": {"decade": {"type": "String"}}},
+  "searchAnimeFilter": "Anime",
+  "@searchAnimeFilter": {"description": "Search filter chip that keeps only anime"}
 }

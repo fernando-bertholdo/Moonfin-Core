@@ -79,4 +79,56 @@ void main() {
     expect(queryLooksDescriptive('filme de mafia do coppola'), isTrue);
     expect(queryLooksDescriptive('senhor aneis sociedade'), isFalse);
   });
+
+  group('filters and versions', () {
+    test('decade chips only when the titles span more than one', () {
+      expect(
+        availableSearchFilters([
+          (year: 1985, anime: false),
+          (year: 1988, anime: false),
+        ]),
+        isEmpty,
+      );
+      final filters = availableSearchFilters([
+        (year: 2004, anime: false),
+        (year: 1985, anime: false),
+      ]);
+      expect(filters.map((f) => f.id), ['decade:1980', 'decade:2000']);
+    });
+
+    test('anime chip when some but not all titles are anime', () {
+      final filters = availableSearchFilters([
+        (year: 1988, anime: true),
+        (year: 1988, anime: false),
+      ]);
+      expect(filters.map((f) => f.id), ['anime']);
+      expect(filters.single.passes((year: 1988, anime: true)), isTrue);
+      expect(filters.single.passes((year: 1988, anime: false)), isFalse);
+    });
+
+    test('a filter hides what has no decade, like people', () {
+      const filter = SearchFilter.decade(2010);
+      expect(filter.passes(null), isFalse);
+      expect(filter.passes((year: 2013, anime: false)), isTrue);
+      expect(filter.passes((year: 2003, anime: false)), isFalse);
+    });
+
+    test('remakes fold into the first title of the same name and kind', () {
+      final grouped = groupVersions([
+        _item(1, 'movie', 'Oldboy', '2003-11-21', 10523),
+        _item(2, 'movie', 'Oldboy', '2013-11-27', 2242),
+        _item(3, 'tv', 'Oldboy', '2020-01-01', 1),
+      ], (SeerrDiscoverItem s) => versionKey(s.mediaType, s.title ?? s.name));
+      expect(grouped.map((g) => g.$1.id), [1, 3]);
+      expect(grouped.first.$2.map((s) => s.id), [2]);
+    });
+
+    test('anime detection', () {
+      expect(requestLooksAnime([16, 878], 'ja'), isTrue);
+      expect(requestLooksAnime([16], 'en'), isFalse);
+      expect(libraryLooksAnime(['Animação', 'Ficção']), isTrue);
+      expect(libraryLooksAnime(['Drama']), isFalse);
+      expect(yearOfDate('2013-11-27'), 2013);
+    });
+  });
 }

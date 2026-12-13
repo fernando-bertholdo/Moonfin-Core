@@ -18035,6 +18035,19 @@ class AppLocalizationsPt extends AppLocalizations {
       'Show the calendar of upcoming episodes and movies in the navigation bar';
 
   @override
+  String get navWatchlist => 'Watchlist';
+
+  @override
+  String get showWatchlistButton => 'Show Watchlist Button';
+
+  @override
+  String get showWatchlistButtonSubtitle =>
+      'Open the titles you saved to watch later from the navigation bar';
+
+  @override
+  String get watchlistEmpty => 'Your watchlist is empty';
+
+  @override
   String get calendarFullCalendar => 'Full calendar';
 
   @override
@@ -19062,6 +19075,33 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get searchToRequest => 'Para pedir';
+
+  @override
+  String watchlistRemoved(String title) {
+    return '$title was removed from your Watchlist';
+  }
+
+  @override
+  String get undo => 'Undo';
+
+  @override
+  String searchOtherVersions(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '+$count versões',
+      one: '+1 versão',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String searchDecadeFilter(String decade) {
+    return 'Anos $decade';
+  }
+
+  @override
+  String get searchAnimeFilter => 'Anime';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -20344,7 +20384,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get episodes => 'Episódios';
 
   @override
-  String get nextUp => 'Próximo';
+  String get nextUp => 'Próximos';
 
   @override
   String get seasons => 'Temporadas';
@@ -24287,7 +24327,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get seerrDiscoverSliders => 'Carrosséis de descoberta do Seerr';
 
   @override
-  String get yourWatchlist => 'Sua lista de interesse';
+  String get yourWatchlist => 'Minha lista';
 
   @override
   String get resetRowsToDefaults => 'Redefinir seções para os padrões';
@@ -24590,7 +24630,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get watchlist => 'Lista de interesse';
 
   @override
-  String get onWatchlist => 'Na lista de interesse';
+  String get onWatchlist => 'Na Minha lista';
 
   @override
   String get approve => 'Aprovar';
@@ -30144,7 +30184,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get liveTv => 'TV ao vivo';
 
   @override
-  String get continueWatchingAndNextUp => 'Continue assistindo e a seguir';
+  String get continueWatchingAndNextUp => 'Continuar assistindo e próximos';
 
   @override
   String downloadingBatchProgress(int current, int total, String fileName) {
@@ -33226,13 +33266,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get imdbTopEnglishMovies => 'Melhores filmes em inglês do IMDb';
 
   @override
-  String get addToWatchlist => 'Adicionar à lista de interesse';
+  String get addToWatchlist => 'Adicionar à Minha lista';
 
   @override
-  String get removeFromWatchlist => 'Remover da lista de interesse';
+  String get removeFromWatchlist => 'Remover da Minha lista';
 
   @override
-  String get watchlistUpdateFailed => 'Falha ao atualizar a lista de interesse';
+  String get watchlistUpdateFailed => 'Falha ao atualizar a Minha lista';
 
   @override
   String get adminSearchParameters => 'Parâmetros de pesquisa';
@@ -34361,6 +34401,19 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get settingsPreviewSaved => 'Salvo';
 
   @override
+  String get navWatchlist => 'Minha lista';
+
+  @override
+  String get showWatchlistButton => 'Mostrar botão Minha lista';
+
+  @override
+  String get showWatchlistButtonSubtitle =>
+      'Abre pela barra de navegação os títulos que você salvou para ver depois';
+
+  @override
+  String get watchlistEmpty => 'Sua lista está vazia';
+
+  @override
   String get calendarUnitMinutes => 'min';
 
   @override
@@ -34407,6 +34460,33 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get searchToRequest => 'Para pedir';
+
+  @override
+  String watchlistRemoved(String title) {
+    return '$title saiu da sua lista';
+  }
+
+  @override
+  String get undo => 'Desfazer';
+
+  @override
+  String searchOtherVersions(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '+$count versões',
+      one: '+1 versão',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String searchDecadeFilter(String decade) {
+    return 'Anos $decade';
+  }
+
+  @override
+  String get searchAnimeFilter => 'Anime';
 }
 
 /// The translations for Portuguese, as used in Portugal (`pt_PT`).
@@ -48055,4 +48135,23 @@ class AppLocalizationsPtPt extends AppLocalizationsPt {
 
   @override
   String get searchToRequest => 'Para pedir';
+
+  @override
+  String searchOtherVersions(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '+$count versões',
+      one: '+1 versão',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String searchDecadeFilter(String decade) {
+    return 'Anos $decade';
+  }
+
+  @override
+  String get searchAnimeFilter => 'Anime';
 }
