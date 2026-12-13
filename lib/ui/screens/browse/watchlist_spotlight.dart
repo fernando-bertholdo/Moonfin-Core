@@ -738,22 +738,35 @@ class _PanelInfo extends StatelessWidget {
             style: TextStyle(fontSize: 13, color: Colors.white.withAlpha(140)),
           ),
         ],
-        if (overview.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Flexible(
-            child: Text(
-              overview,
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14.5,
-                height: 1.5,
-                color: Colors.white.withAlpha(209),
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
+        // The plot takes what room is left, in whole lines (up to four), so
+        // the buttons always stay in view on a short window.
+        Expanded(
+          child: overview.isEmpty
+              ? const SizedBox.shrink()
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    const style = TextStyle(fontSize: 14.5, height: 1.5);
+                    final line = MediaQuery.textScalerOf(context)
+                        .scale(style.fontSize! * style.height!);
+                    final lines = ((constraints.maxHeight - 12) / line)
+                        .floor()
+                        .clamp(0, 4);
+                    if (lines == 0) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(
+                        overview,
+                        maxLines: lines,
+                        overflow: TextOverflow.ellipsis,
+                        style: style.copyWith(
+                          color: Colors.white.withAlpha(209),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 10,
           runSpacing: 10,
@@ -919,7 +932,6 @@ class _FilterChipState extends State<_FilterChip> {
           duration: const Duration(milliseconds: 120),
           height: 36,
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected
                 ? Colors.white
@@ -930,12 +942,16 @@ class _FilterChipState extends State<_FilterChip> {
               width: 2,
             ),
           ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: selected ? const Color(0xFF111111) : Colors.white,
+          // As wide as its label, whatever room the row leaves.
+          child: Align(
+            widthFactor: 1,
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: selected ? const Color(0xFF111111) : Colors.white,
+              ),
             ),
           ),
         ),

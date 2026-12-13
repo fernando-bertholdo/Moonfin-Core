@@ -108,7 +108,49 @@ void main() {
       find.textContaining('Mais recentes na lista', findRichText: true),
       findsOneWidget,
     );
+    // Chips are as wide as their label, side by side.
+    final todos = tester.getRect(find.text('Todos'));
+    final pedidos = tester.getRect(find.text('Pedidos'));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('watchlist_filter_all'))).width,
+      lessThan(300),
+    );
+    expect(pedidos.left, greaterThan(todos.right));
     await tester.tap(find.text('Pedidos'));
     expect(picked, WatchlistFilter.requested);
+  });
+
+  testWidgets('a short panel keeps its buttons in view', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: const [Locale('en')],
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 420,
+              height: 430,
+              child: WatchlistPanel(
+                item: _card(
+                  '1',
+                  extra: {'Overview': List.filled(60, 'word').join(' ')},
+                ),
+                backdropUrl: null,
+                stillHeight: 180,
+                onAction: (_) {},
+                onRemove: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final button = tester.getRect(
+      find.byKey(const ValueKey('watchlist_panel_primary')),
+    );
+    expect(button.bottom, lessThanOrEqualTo(430));
   });
 }
