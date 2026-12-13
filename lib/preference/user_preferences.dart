@@ -1544,14 +1544,16 @@ class UserPreferences extends ChangeNotifier {
   /// the row instead of the item page.
   static final homePeekCards = Preference(
     key: 'pref_home_peek_cards',
-    defaultValue: false,
+    // Fork: on for every profile of this household (upstream keeps it off).
+    defaultValue: true,
   );
 
   /// Marks titles on the Seerr watchlist row that became available since the
   /// last Home visit on this device.
   static final homeArrivalBadges = Preference(
     key: 'pref_home_arrival_badges',
-    defaultValue: false,
+    // Fork: on for every profile of this household (upstream keeps it off).
+    defaultValue: true,
   );
 
   /// When this device last opened the Home for the active profile, as an
