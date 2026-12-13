@@ -1644,6 +1644,7 @@ class _SearchScreenState extends State<SearchScreen>
                   ),
                   final SeerrDiscoverItem item => _seerrResultCard(
                     item: item,
+                    standsForVersions: true,
                     width: cardWidth,
                     focusColor: focusColor,
                     cardFocusExpansion: cardFocusExpansion,
@@ -1815,6 +1816,7 @@ class _SearchScreenState extends State<SearchScreen>
   ) {
     return _seerrResultCard(
       item: _view.seerrRow[col],
+      standsForVersions: true,
       width: cardWidth,
       focusColor: focusColor,
       cardFocusExpansion: cardFocusExpansion,
@@ -1945,12 +1947,14 @@ class _SearchScreenState extends State<SearchScreen>
     required bool cardFocusExpansion,
     required FocusNode? focusNode,
     required KeyEventResult Function(FocusNode, KeyEvent)? onNavKey,
+    // Rows show one card per title; the tabs list every version.
+    bool standsForVersions = false,
   }) {
     final year = item.releaseDate ?? item.firstAirDate;
     final yearStr = (year != null && year.length >= 4)
         ? year.substring(0, 4)
         : null;
-    final others = _view.otherVersions[item.id] ?? 0;
+    final others = standsForVersions ? _view.otherVersions[item.id] ?? 0 : 0;
     final more = others > 0
         ? AppLocalizations.of(context).searchOtherVersions(others)
         : null;
@@ -2346,8 +2350,7 @@ class _SearchView {
       'Movie': requestable('movie'),
       'Series': requestable('tv'),
     };
-    // A Movies or Series tab with only titles to request still gets a tab,
-    // ahead of the other groups.
+    // A Movies or Series tab with only titles to request still gets a tab.
     final missing = [
       for (final (type, title) in [
         // Titles that localizeSearchGroupTitle translates.
@@ -2358,7 +2361,18 @@ class _SearchView {
             !groups.any((g) => g.itemTypes.first == type))
           SearchResultGroup(title: title, itemTypes: [type]),
     ];
-    if (missing.isNotEmpty) groups = [...missing, ...groups];
+    if (missing.isNotEmpty) {
+      // Movies then Series lead, the way the other groups follow them.
+      int rank(SearchResultGroup g) => switch (g.itemTypes.first) {
+        'Movie' => 0,
+        'Series' => 1,
+        _ => 2,
+      };
+      groups = [...missing, ...groups];
+      groups = [
+        for (final r in [0, 1, 2]) ...groups.where((g) => rank(g) == r),
+      ];
+    }
     return _SearchView._(
       groups: groups,
       seerr: shownSeerr,
