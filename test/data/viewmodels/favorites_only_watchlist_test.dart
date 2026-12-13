@@ -68,12 +68,29 @@ void main() {
     when(() => seerr.isAvailable).thenReturn(true);
     when(() => seerr.getMovieDetails(any())).thenThrow(Exception('offline'));
     when(() => seerr.getWatchlist(page: any(named: 'page'))).thenAnswer(
-      (_) async => const SeerrDiscoverPage(
-        results: [SeerrDiscoverItem(id: 7, mediaType: 'movie', title: 'Seven')],
-        totalPages: 6,
-        totalResults: 120,
-        page: 1,
-      ),
+      (inv) async {
+        final page = inv.namedArguments[#page] as int;
+        // Fork: the narrowed screen reads every page; the full screen only
+        // the first.
+        return SeerrDiscoverPage(
+          results: [
+            page == 1
+                ? const SeerrDiscoverItem(
+                    id: 7,
+                    mediaType: 'movie',
+                    title: 'Seven',
+                  )
+                : SeerrDiscoverItem(
+                    id: 100 + page,
+                    mediaType: 'movie',
+                    title: 'Page $page',
+                  ),
+          ],
+          totalPages: 6,
+          totalResults: 120,
+          page: page,
+        );
+      },
     );
     GetIt.instance.registerLazySingletonAsync<SeerrRepository>(
       () async => seerr,
@@ -97,7 +114,12 @@ void main() {
 
     expect(vm.types, [FavoriteTypeFilter.watchlist]);
     expect(vm.rowItems.keys, [FavoriteTypeFilter.watchlist]);
-    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+    // Fork: every page, newest first (Seerr's order turned around when the
+    // homelab gives no order).
+    expect(
+      [for (final c in vm.rowItems[FavoriteTypeFilter.watchlist]!) c.id],
+      ['106', '105', '104', '103', '102', '7'],
+    );
     // The header counts the whole watchlist, not just the first page.
     expect(vm.totalCount, 120);
     verifyNever(
@@ -156,7 +178,7 @@ void main() {
     addTearDown(second.dispose);
     await second.load();
 
-    final card = second.rowItems[FavoriteTypeFilter.watchlist]!.single;
+    final card = second.rowItems[FavoriteTypeFilter.watchlist]!.last;
     expect(card.rawData['PosterPath'], '/seven.jpg');
     verify(() => seerr.getMovieDetails(7)).called(1);
   });
@@ -176,7 +198,7 @@ void main() {
     await vm.load();
     await pumpEventQueue();
 
-    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.single;
+    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.last;
     expect(card.overview, 'Localized overview');
     expect(card.genres, ['Drama']);
     expect(card.rawData['SeerrStatus'], 5);
@@ -199,19 +221,19 @@ void main() {
     final vm = build(only: FavoriteTypeFilter.watchlist);
     addTearDown(vm.dispose);
     await vm.load();
-    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.single;
+    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.last;
 
     final index = await vm.removeFromWatchlist(card);
 
-    expect(index, 0);
-    expect(vm.rowItems[FavoriteTypeFilter.watchlist], isEmpty);
+    expect(index, 5);
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist], hasLength(5));
     expect(vm.totalCount, 119);
     verify(() => seerr.removeFromWatchlist(tmdbId: 7, mediaType: 'movie'))
         .called(1);
 
     await vm.restoreToWatchlist(card, index!);
 
-    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.last.id, '7');
     expect(vm.totalCount, 120);
   });
 
@@ -225,9 +247,10 @@ void main() {
     final vm = build(only: FavoriteTypeFilter.watchlist);
     addTearDown(vm.dispose);
     await vm.load();
-    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.single;
+    final card = vm.rowItems[FavoriteTypeFilter.watchlist]!.last;
 
     expect(await vm.removeFromWatchlist(card), isNull);
-    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.single.id, '7');
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist], hasLength(6));
+    expect(vm.rowItems[FavoriteTypeFilter.watchlist]!.last.id, '7');
   });
 }

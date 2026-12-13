@@ -16,6 +16,7 @@ import '../services/seerr/seerr_api_models.dart';
 import '../services/user_data_sync.dart';
 import '../utils/blocked_ratings.dart';
 import '../utils/bounded_concurrency.dart';
+import '../services/pedidos/my_list_order.dart';
 
 enum FavoritesState { loading, ready, error }
 
@@ -351,6 +352,9 @@ class FavoritesViewModel extends ChangeNotifier {
       final repo = await GetIt.instance.getAsync<SeerrRepository>();
       await repo.ensureInitialized();
       if (!repo.isAvailable) return (library, library.length);
+      if (_watchlistNewestFirst && _watchlistPages == 0) {
+        return await _fetchWholeWatchlistNewestFirst(repo, library, stale);
+      }
       final page = await repo.getWatchlist(page: _watchlistPages + 1);
       if (stale()) return (library, library.length);
       final before = _rowFetchedCounts[type] ?? 0;
@@ -384,6 +388,83 @@ class FavoritesViewModel extends ChangeNotifier {
     } catch (_) {
       return (library, library.length);
     }
+  }
+
+  /// Fork: "Minha lista" reads newest first. Seerr only pages its watchlist
+  /// in insertion order, so the whole list comes in at once and is sorted by
+  /// the homelab's order (see my_list_order.dart). Each card keeps when it
+  /// entered the list and from where, for the panel.
+  bool get _watchlistNewestFirst =>
+      only == FavoriteTypeFilter.watchlist &&
+      _client.serverType != ServerType.silo;
+
+  static const _maxWatchlistPages = 40;
+
+  Future<(List<AggregatedItem>, int)> _fetchWholeWatchlistNewestFirst(
+    SeerrRepository repo,
+    List<AggregatedItem> library,
+    bool Function() stale,
+  ) async {
+    const type = FavoriteTypeFilter.watchlist;
+    final orderFuture = fetchMyListOrder(_client);
+    final results = <SeerrDiscoverItem>[];
+    var totalPages = 1;
+    var totalResults = 0;
+    for (
+      var page = 1;
+      page <= totalPages && page <= _maxWatchlistPages;
+      page++
+    ) {
+      final next = await repo.getWatchlist(page: page);
+      if (stale()) return (library, library.length);
+      results.addAll(next.results);
+      totalPages = next.totalPages;
+      totalResults = next.totalResults;
+      if (next.results.isEmpty) break;
+    }
+    final order = await orderFuture;
+    if (stale()) return (library, library.length);
+    final entries = {
+      for (final e in order ?? const <MyListOrderEntry>[]) e.key: e,
+    };
+    final sorted = sortNewestFirst<SeerrDiscoverItem>(
+      results,
+      order,
+      (item) => myListKey(item.mediaType, item.id),
+    );
+    _watchlistPages = totalPages;
+    final cards = withoutUnratedOrBlockedItems([
+      for (final item in sorted)
+        _withListEntry(
+          _filledCards[_filledCardKey(_requestCard(item))] ??
+              _requestCard(item),
+          entries[myListKey(item.mediaType, item.id)],
+        ),
+    ]);
+    _requestCardsToEnrich = [
+      for (final card in cards)
+        if (!_filledCards.containsKey(_filledCardKey(card))) card,
+    ];
+    // Seerr's count for the header; nothing is left to page.
+    final total = library.length + math.max<int>(results.length, totalResults);
+    _rowFetchedCounts[type] = total;
+    return ([...library, ...cards], total);
+  }
+
+  static AggregatedItem _withListEntry(
+    AggregatedItem card,
+    MyListOrderEntry? entry,
+  ) {
+    if (entry == null) return card;
+    return AggregatedItem(
+      id: card.id,
+      serverId: card.serverId,
+      rawData: {
+        ...card.rawData,
+        'MyListAddedAt': ?entry.addedAt?.toIso8601String(),
+        'MyListSource': ?entry.source,
+      },
+    );
   }
 
   /// Each lookup waits out its own request, so no more than this many hold

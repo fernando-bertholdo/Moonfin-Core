@@ -14964,5 +14964,19 @@
   "homeHeroArrived": "Chegou",
   "homeHeroArrivedFrom": "da sua lista, desde a sua última visita",
   "homeHeroFeatured": "Em destaque",
-  "homeHeroMoreInfo": "Mais informações"
+  "homeHeroMoreInfo": "Mais informações",
+  "myListTitlesCount": "{count} títulos",
+  "myListFilterAll": "Todos",
+  "myListFilterAvailable": "Disponíveis",
+  "myListFilterRequested": "Pedidos",
+  "myListOrderLabel": "Ordem",
+  "myListOrderNewest": "Mais recentes na lista",
+  "myListAddedToday": "Entrou na lista hoje",
+  "myListAddedYesterday": "Entrou na lista ontem",
+  "myListAddedDaysAgo": "Entrou na lista há {days} dias",
+  "myListAddedMonthsAgo": "Entrou na lista há {months} meses",
+  "myListViaLetterboxd": "pelo Letterboxd",
+  "myListViaMoonfin": "pelo Moonfin",
+  "myListNotRequested": "Ainda não pedido",
+  "myListFilterEmpty": "Nada aqui com este filtro por enquanto."
 }

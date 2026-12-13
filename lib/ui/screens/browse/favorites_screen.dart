@@ -131,7 +131,12 @@ class _FavoritesScreenState extends State<FavoritesScreen>
   List<AggregatedItem> _currentTabItems() {
     final types = _visibleTypes();
     if (_selectedTab < 0 || _selectedTab >= types.length) return const [];
-    return _vm.rowItems[types[_selectedTab]] ?? const [];
+    final items = _vm.rowItems[types[_selectedTab]] ?? const [];
+    if (!_usesPanel || _listFilter == WatchlistFilter.all) return items;
+    return [
+      for (final item in items)
+        if (watchlistFilterKeeps(_listFilter, item)) item,
+    ];
   }
 
   /// The list the grid focus nodes are keyed on.
@@ -172,8 +177,8 @@ class _FavoritesScreenState extends State<FavoritesScreen>
 
   void _onItemFocused(AggregatedItem item) {
     _vm.setFocusedItem(item);
-    if (_usesSpotlight) {
-      // The spotlight shows the title itself, so the screen-wide backdrop
+    if (_usesPanel) {
+      // The panel shows the title itself, so the screen-wide backdrop
       // stays put.
       final key = _spotlightKeyOf(item);
       if (key != _spotlightKey) setState(() => _spotlightKey = key);
@@ -253,10 +258,6 @@ class _FavoritesScreenState extends State<FavoritesScreen>
   void _ensureVisibleNode(FocusNode node) {
     final nodeContext = node.context;
     if (nodeContext == null) return;
-    if (_usesSpotlight) {
-      _revealUnderSpotlight(nodeContext);
-      return;
-    }
     Scrollable.ensureVisible(
       nodeContext,
       duration: const Duration(milliseconds: 200),
@@ -338,7 +339,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
       if (index < columns) {
         if (widget.only != null) {
           // No tabs above a single kind, so go on to the header.
-          if (_usesSpotlight && _scrollController.hasClients) {
+          if (_usesPanel && _scrollController.hasClients) {
             _scrollController.animateTo(
               0,
               duration: const Duration(milliseconds: 250),
@@ -435,7 +436,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
   );
 
   Widget _buildContent(BuildContext context) {
-    if (_usesSpotlight) return _buildSpotlightContent(context);
+    if (_usesPanel) return _buildPanelContent(context);
     final isMobile = _isCompact(context);
     final hideBackdrops = _prefs.get(UserPreferences.hideBackdropsInLibraries);
     final hasBackdrop = !isMobile && !hideBackdrops && _backdropUrl != null;
@@ -517,13 +518,12 @@ class _FavoritesScreenState extends State<FavoritesScreen>
 
   bool get _isWatchlist => widget.only == FavoriteTypeFilter.watchlist;
 
-  /// On wide screens the Watchlist leads with a spotlight of the focused
-  /// title, which shrinks into a slim bar as the grid scrolls under it.
-  bool get _usesSpotlight => _isWatchlist && !_isCompact(context);
+  /// On wide screens the Watchlist is the "painel": a fixed panel for the
+  /// focused title beside a five-column grid, newest first.
+  bool get _usesPanel => _isWatchlist && !_isCompact(context);
 
+  WatchlistFilter _listFilter = WatchlistFilter.all;
   String? _spotlightKey;
-  double _spotlightMaxExtent = 0;
-  double _spotlightMinExtent = 0;
 
   static String _spotlightKeyOf(AggregatedItem item) =>
       '${item.serverId}|${item.id}';
@@ -550,39 +550,6 @@ class _FavoritesScreenState extends State<FavoritesScreen>
       item.id,
       maxWidth: 1280,
       tag: item.backdropImageTags.first,
-    );
-  }
-
-  /// Scrolls a focused card into view below the spotlight, which covers the
-  /// top of the scroll view. A card in the first rows brings the spotlight
-  /// back open; further down, the list only moves when the card would sit
-  /// under the collapsed bar or past the bottom edge.
-  void _revealUnderSpotlight(BuildContext cardContext) {
-    if (!_scrollController.hasClients) return;
-    final card = cardContext.findRenderObject();
-    final viewport = Scrollable.maybeOf(cardContext)?.context
-        .findRenderObject();
-    if (card is! RenderBox || viewport is! RenderBox || !card.attached) return;
-    final position = _scrollController.position;
-    final offset = position.pixels;
-    final top = card.localToGlobal(Offset.zero, ancestor: viewport).dy;
-    final bottom = top + card.size.height;
-    final viewportHeight = viewport.size.height;
-    double? target;
-    if (top + offset < _spotlightMaxExtent + 40) {
-      target = 0;
-    } else if (top < _spotlightMinExtent + 16) {
-      target = offset + top - _spotlightMinExtent - 16;
-    } else if (bottom > viewportHeight - 24) {
-      target = offset + bottom - viewportHeight + 24;
-    }
-    if (target == null) return;
-    target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
-    if ((target - offset).abs() < 1) return;
-    _scrollController.animateTo(
-      target,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
     );
   }
 
@@ -638,41 +605,23 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     );
   }
 
-  Widget _buildSpotlightContent(BuildContext context) {
+  /// Fork (Minha lista "painel"), on wide screens: the title with its count
+  /// and the filters on top, then a fixed panel for the focused title on the
+  /// left and a five-column grid on the right. Both sit on an eight-column
+  /// module, panel three columns and grid five, so the panel's still is one
+  /// poster tall and lines up with the grid's first row.
+  Widget _buildPanelContent(BuildContext context) {
     const type = FavoriteTypeFilter.watchlist;
-    final items = _vm.state == FavoritesState.ready
+    final l10n = AppLocalizations.of(context);
+    final all = _vm.state == FavoritesState.ready
         ? (_vm.rowItems[type] ?? const <AggregatedItem>[])
         : const <AggregatedItem>[];
-    final spotlight = _spotlightItem(items);
+    final items = _currentTabItems();
+    final focused = _spotlightItem(items);
     final topInset =
         NavigationLayout.positionNotifier.value == NavbarPosition.top
         ? TopToolbar.heightFor(context)
         : 0.0;
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final expanded = math.max(
-      math.min(screenHeight * 0.58, 560.0),
-      topInset + 260,
-    );
-    final delegate = WatchlistSpotlightDelegate(
-      item: spotlight,
-      backdropUrl: _spotlightBackdrop(spotlight),
-      title: AppLocalizations.of(context).navWatchlist,
-      totalCount: _vm.totalCount,
-      topInset: topInset,
-      expandedHeight: expanded,
-      horizontalPadding: _horizontalPadding,
-      onAction: (action) {
-        if (spotlight != null) _onSpotlightAction(spotlight, action);
-      },
-      onRemove: spotlight?.serverId == 'seerr'
-          ? () => _removeFromWatchlist(spotlight!)
-          : null,
-    );
-    _spotlightMaxExtent = delegate.maxExtent;
-    _spotlightMinExtent = delegate.minExtent;
-
-    // Unlike the full favorites screen, the Watchlist sits under the app's
-    // navigation, which its spotlight leaves room for.
     return Scaffold(
       backgroundColor: _navyBackground,
       body: NavigationLayout(
@@ -680,62 +629,98 @@ class _FavoritesScreenState extends State<FavoritesScreen>
         pinTopToolbar: true,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final header = SliverPersistentHeader(
-              pinned: true,
-              delegate: delegate,
+            const pad = _horizontalPadding;
+            const gutter = 28.0;
+            final contentWidth = constraints.maxWidth - pad * 2;
+            final column = math.max(80.0, (contentWidth - gutter * 7) / 8);
+            final panelWidth = column * 3 + gutter * 2;
+            final posterHeight = column * 1.5;
+            final header = Padding(
+              padding: EdgeInsets.fromLTRB(pad, topInset + 20, pad, 22),
+              child: WatchlistPanelHeader(
+                title: l10n.navWatchlist,
+                totalCount: _vm.totalCount,
+                filter: _listFilter,
+                onFilter: _setListFilter,
+              ),
             );
-            Widget fill(Widget child) =>
-                SliverFillRemaining(hasScrollBody: false, child: child);
-            final body = switch (_vm.state) {
-              FavoritesState.loading => fill(
-                SizedBox(
-                  height: 420,
-                  child: SkeletonLibraryGrid(
-                    cardWidth: _cardWidth(),
-                    aspectRatio: _gridBaseAspectRatio(),
-                  ),
+            Widget centered(Widget child) => Center(child: child);
+            final grid = switch (_vm.state) {
+              FavoritesState.loading => SkeletonLibraryGrid(
+                cardWidth: column,
+                aspectRatio: _gridBaseAspectRatio(),
+              ),
+              FavoritesState.error => centered(
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _vm.isNetworkError
+                          ? l10n.unableToConnectToServer
+                          : describeError(_vm.error!, l10n),
+                      style: const TextStyle(color: Colors.white),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: _vm.load,
+                      child: Text(l10n.retry),
+                    ),
+                  ],
                 ),
               ),
-              FavoritesState.error => fill(
-                Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _vm.isNetworkError
-                            ? AppLocalizations.of(context)
-                                  .unableToConnectToServer
-                            : describeError(
-                                _vm.error!,
-                                AppLocalizations.of(context),
-                              ),
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        onPressed: _vm.load,
-                        child: Text(AppLocalizations.of(context).retry),
-                      ),
-                    ],
-                  ),
+              FavoritesState.ready when all.isEmpty => centered(
+                Text(
+                  l10n.watchlistEmpty,
+                  style: const TextStyle(color: Colors.white70),
                 ),
               ),
-              FavoritesState.ready when items.isEmpty => fill(
-                Center(
-                  child: Text(
-                    AppLocalizations.of(context).watchlistEmpty,
-                    style: const TextStyle(color: Colors.white70),
-                  ),
+              FavoritesState.ready when items.isEmpty => centered(
+                Text(
+                  l10n.myListFilterEmpty,
+                  style: const TextStyle(color: Colors.white70),
                 ),
               ),
-              FavoritesState.ready => _spotlightGrid(
-                items,
-                constraints.maxWidth,
+              FavoritesState.ready => CustomScrollView(
+                controller: _scrollController,
+                slivers: [_panelGrid(items, column, gutter, posterHeight)],
               ),
             };
-            return CustomScrollView(
-              controller: _scrollController,
-              slivers: [header, body],
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: pad),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: panelWidth,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 32),
+                            child: WatchlistPanel(
+                              item: focused,
+                              backdropUrl: _spotlightBackdrop(focused),
+                              stillHeight: posterHeight,
+                              onAction: (action) {
+                                if (focused != null) {
+                                  _onSpotlightAction(focused, action);
+                                }
+                              },
+                              onRemove: focused?.serverId == 'seerr'
+                                  ? () => _removeFromWatchlist(focused!)
+                                  : null,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: gutter),
+                        Expanded(child: grid),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             );
           },
         ),
@@ -743,26 +728,36 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     );
   }
 
-  Widget _spotlightGrid(List<AggregatedItem> items, double width) {
+  void _setListFilter(WatchlistFilter filter) {
+    if (filter == _listFilter) return;
+    setState(() {
+      _listFilter = filter;
+      _spotlightKey = null;
+    });
+    final items = _currentTabItems();
+    cleanupGridFocusNodes(items.length);
+    gridContentVersion++;
+    _lastGridItemsLength = items.length;
+    _lastGridFirstItemId = items.isEmpty ? null : items.first.id;
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
+  Widget _panelGrid(
+    List<AggregatedItem> items,
+    double column,
+    double gutter,
+    double posterHeight,
+  ) {
     const type = FavoriteTypeFilter.watchlist;
-    const spacing = 16.0;
-    const horizontalPadding = _horizontalPadding;
-    final cardWidth = _cardWidth();
-    final available = width - horizontalPadding * 2;
-    final columns = ((available + spacing) / (cardWidth + spacing))
-        .floor()
-        .clamp(2, 20);
-    final cellWidth = (available - (columns - 1) * spacing) / columns;
-    final ar = _gridBaseAspectRatio();
+    const columns = 5;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final hasSubtitles = items.any(
       (item) => (_cardSubtitle(item)?.isNotEmpty ?? false),
     );
-    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final textHeight = (hasSubtitles ? 42.0 : 24.0) * textScale;
-    final imageHeight = cellWidth / ar;
     final focusExpansion = _prefs.get(UserPreferences.cardFocusExpansion);
     final upwardGrowth = focusExpansion
-        ? imageHeight * (MediaCard.focusScale - 1)
+        ? posterHeight * (MediaCard.focusScale - 1)
         : 0.0;
     final watchedBehavior = _prefs.get(
       UserPreferences.watchedIndicatorBehavior,
@@ -770,18 +765,15 @@ class _FavoritesScreenState extends State<FavoritesScreen>
     final focusColor = Color(_prefs.get(UserPreferences.focusColor).colorValue);
     final suppressFocusGlow = ThemeRegistry.active.borders.focusGlow.isNotEmpty;
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(
-        horizontalPadding,
-        14 + upwardGrowth,
-        horizontalPadding,
-        48,
-      ),
+      // Room for a focused card to grow; the first row's top still lines up
+      // with the panel's still.
+      padding: EdgeInsets.fromLTRB(0, upwardGrowth, _horizontalPadding, 48),
       sliver: SliverGrid(
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
-          mainAxisSpacing: 18 + upwardGrowth,
-          crossAxisSpacing: spacing,
-          childAspectRatio: cellWidth / (imageHeight + textHeight),
+          mainAxisSpacing: 22 + upwardGrowth,
+          crossAxisSpacing: gutter,
+          childAspectRatio: column / (posterHeight + textHeight),
         ),
         delegate: SliverChildBuilderDelegate(
           (context, index) => _buildTabGridCell(
@@ -789,7 +781,7 @@ class _FavoritesScreenState extends State<FavoritesScreen>
             items: items,
             index: index,
             columns: columns,
-            cellWidth: cellWidth,
+            cellWidth: column,
             isMobile: false,
             focusColor: focusColor,
             focusExpansion: focusExpansion,

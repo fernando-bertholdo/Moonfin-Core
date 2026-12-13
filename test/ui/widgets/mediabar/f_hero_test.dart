@@ -102,9 +102,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   }
 
-  testWidgets('peek cards swap the default bar for the F hero', (
-    tester,
-  ) async {
+  testWidgets('peek cards swap the default bar for the F hero', (tester) async {
     await pumpBar(tester);
     expect(find.byType(FHeroInfo), findsOneWidget);
     expect(find.text('More info'), findsOneWidget);

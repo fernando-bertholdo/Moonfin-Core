@@ -36,8 +36,8 @@ class FHeroInfo extends StatelessWidget {
   /// One dot per slide up to five, then each dot stands for a share of the run.
   static int activeDotFor(int index, int total, {int maxDots = 5}) =>
       total <= maxDots
-          ? index
-          : ((index / total) * maxDots).floor().clamp(0, maxDots - 1);
+      ? index
+      : ((index / total) * maxDots).floor().clamp(0, maxDots - 1);
 
   static String runtimeLabel(Duration? runtime) {
     if (runtime == null || runtime.inMinutes <= 0) return '';
@@ -92,7 +92,10 @@ class FHeroInfo extends StatelessWidget {
           children: [
             if (playable) ...[
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: _ok.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(8),
