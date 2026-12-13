@@ -3,7 +3,7 @@ Carregado por pedidos.py, que o recarrega sozinho quando este arquivo muda (sem 
 So leitura. Fontes: /var/log/homelab-requests.csv (registro por pedido, a cada 5 min) e, ao vivo, o sqlite do
 Seerr (pedido novo aparece na hora; titulo disponivel no Seerr vira pronto sem esperar o registro).
 Resposta sem hash, release ou debrid: so etapa, horarios e textos prontos em portugues."""
-import csv, os, sqlite3, time, datetime
+import csv, json, os, sqlite3, sys, time, datetime
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo('America/Sao_Paulo')
@@ -95,7 +95,74 @@ def _etapa(r):
     if _t(r.get('indexed')) or _t(r.get('riven_pedido')): return 'busca'
     return 'pedido'
 
-def pedidos(agora=None, usuario=None, todos=False):
+LB_DIR = os.environ.get('PEDIDOS_LB_DIR', '/home/fernando/letterboxd-sync')
+# Os 143 primeiros itens da watchlist entraram no Seerr num lote so (importacao do Letterboxd), em ordem de tmdb:
+# o createdAt deles nao diz nada. Depois do fim do lote, o createdAt e a hora real em que o item entrou.
+FIM_LOTE = '2026-11-22 07:20:59'
+_lista = {}
+
+def _pediu_lista():
+    """A rota so repassa usuario e todos. Enquanto /v1/minha-lista nao existe (precisa reiniciar o servico),
+    ?minha_lista=1 e lido da query que o handler da rota guarda na variavel local q."""
+    f = sys._getframe(1)
+    for _ in range(6):
+        if f is None: break
+        q = f.f_locals.get('q')
+        if isinstance(q, dict) and 'minha_lista' in q:
+            return str(q.get('minha_lista')) == '1'
+        f = f.f_back
+    return False
+
+def _lb_slugs(seerr_uid):
+    """Slugs da watchlist do Letterboxd desse usuario do Seerr (indice 0 = mais recente) e slug -> tmdb."""
+    try:
+        cfg = json.load(open(os.path.join(LB_DIR, 'config.json')))
+        lb = next((u.get('letterboxd') for u in cfg.get('users', []) if u.get('seerr_user_id') == seerr_uid), None)
+        if not lb: return [], {}
+        cur = json.load(open(os.path.join(LB_DIR, 'state', '%s.current.json' % lb)))
+        cache = json.load(open(os.path.join(LB_DIR, 'state', 'tmdb_cache.json')))
+        return list(cur.get('slugs') or []), cache
+    except Exception:
+        return [], {}
+
+def minha_lista(usuario):
+    """Minha lista (watchlist do Seerr) do dono do token, da mais nova para a mais antiga (cache de 60 s).
+    Itens com createdAt real (depois do lote de 22/11) vem primeiro, por createdAt; os do lote seguem a ordem
+    do Letterboxd. source = letterboxd se o titulo esta na watchlist do Letterboxd, senao moonfin."""
+    meu = _norm(usuario)
+    if not meu: return []
+    hit = _lista.get(meu)
+    if hit and time.time() - hit[0] < 60: return hit[1]
+    try:
+        c = sqlite3.connect('file:%s?mode=ro' % SEERR_DB, uri=True, timeout=5)
+        uid = next((i for i, jf in c.execute('select id, jellyfinUserId from user') if _norm(jf) == meu), None)
+        rows = [] if uid is None else list(c.execute(
+            'select tmdbId, mediaType, createdAt from watchlist where requestedById = ?', (uid,)))
+        c.close()
+    except Exception:
+        return hit[1] if hit else []
+    slugs, cache = _lb_slugs(uid)
+    ordem_lb = {}
+    for i, slug in enumerate(slugs):
+        v = cache.get(slug)
+        if v and v[1] != 'tv': ordem_lb.setdefault((str(v[0]), 'movie'), i)
+        elif v: ordem_lb.setdefault((str(v[0]), 'tv'), i)
+    novos, lote = [], []
+    for tmdb, tipo, cri in rows:
+        chave = (str(tmdb), 'tv' if tipo == 'tv' else 'movie')
+        item = {'tmdbId': int(tmdb), 'mediaType': chave[1], 'addedAt': None,
+                'source': 'letterboxd' if chave in ordem_lb else 'moonfin'}
+        if (cri or '')[:19] > FIM_LOTE:
+            d = _utc(cri)
+            item['addedAt'] = d.strftime('%Y-%m-%dT%H:%M:%S-03:00') if d else None
+            novos.append(((cri or '')[:19], item))
+        else:
+            lote.append((ordem_lb.get(chave, 10 ** 6), int(tmdb), item))
+    out = [x[1] for x in sorted(novos, key=lambda x: x[0], reverse=True)] + [x[2] for x in sorted(lote, key=lambda x: (x[0], x[1]))]
+    _lista[meu] = (time.time(), out)
+    return out
+
+def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
     """usuario: id do Jellyfin do dono do token. Sem ele (ou todos=True), devolve os pedidos de todo mundo."""
     agora = agora or datetime.datetime.now()
     out = []
@@ -153,8 +220,11 @@ def pedidos(agora=None, usuario=None, todos=False):
             'horarios': {k: _iso(v) for k, v in quando.items() if v},
         })
     out.sort(key=lambda x: x['horarios'].get('pedido') or '', reverse=True)
-    return {'atualizado': _iso(datetime.datetime.fromtimestamp(_cache['mtime'])) if _cache['mtime'] else None,
-            'pedidos': out}
+    res = {'atualizado': _iso(datetime.datetime.fromtimestamp(_cache['mtime'])) if _cache['mtime'] else None,
+           'pedidos': out}
+    if com_lista if com_lista is not None else _pediu_lista():
+        res['minha_lista'] = minha_lista(usuario)
+    return res
 
 if __name__ == '__main__':
     import json, sys
