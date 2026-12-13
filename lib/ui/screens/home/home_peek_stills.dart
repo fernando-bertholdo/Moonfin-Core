@@ -1,0 +1,231 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:server_core/server_core.dart';
+
+import '../../../data/models/aggregated_item.dart';
+import '../../widgets/bounded_network_image.dart';
+
+/// How long a focused card shows its own art before the first still, and how
+/// long each still then stays.
+const kPeekStillFirstDelay = Duration(milliseconds: 1400);
+const kPeekStillEvery = Duration(milliseconds: 2600);
+const _kPeekStillFade = Duration(milliseconds: 600);
+
+/// The item whose backdrops a card's stills come from: an episode or season
+/// borrows its series' backdrops. Seerr and other outside items have none on
+/// the server.
+String? peekStillsTargetId(AggregatedItem item) {
+  if (item.serverId == 'seerr') return null;
+  switch (item.type) {
+    case 'Episode':
+    case 'Season':
+      return item.seriesId;
+    case 'Movie':
+    case 'Series':
+      return item.id;
+    default:
+      return null;
+  }
+}
+
+/// Picks up to [max] textless backdrops out of a RemoteImages answer, best
+/// voted first. Backdrops with a language carry a title or a tagline, which
+/// would repeat the card's own label.
+List<String> pickTextlessStills(List<dynamic> images, {int max = 5}) {
+  final candidates = <Map<String, dynamic>>[];
+  for (final entry in images) {
+    if (entry is! Map) continue;
+    final image = entry.cast<String, dynamic>();
+    final language = image['Language'];
+    if (language is String && language.isNotEmpty) continue;
+    final url = (image['ThumbnailUrl'] ?? image['Url'])?.toString();
+    if (url == null || url.isEmpty) continue;
+    candidates.add(image);
+  }
+  num voteCount(Map<String, dynamic> m) => (m['VoteCount'] as num?) ?? 0;
+  num rating(Map<String, dynamic> m) => (m['CommunityRating'] as num?) ?? 0;
+  candidates.sort((a, b) {
+    final byVotes = voteCount(b).compareTo(voteCount(a));
+    return byVotes != 0 ? byVotes : rating(b).compareTo(rating(a));
+  });
+  final seen = <String>{};
+  final out = <String>[];
+  for (final image in candidates) {
+    final url = (image['ThumbnailUrl'] ?? image['Url']).toString();
+    if (!seen.add(url)) continue;
+    out.add(url);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/// Remembers each title's stills for the session, so going back to a card
+/// doesn't ask the server again. Failures cache as empty.
+class PeekStillsCache {
+  PeekStillsCache._();
+  static final instance = PeekStillsCache._();
+
+  static const _maxEntries = 200;
+  final _entries = <String, Future<List<String>>>{};
+
+  Future<List<String>> load(MediaServerClient client, String itemId) {
+    final key = '${client.baseUrl}|$itemId';
+    final cached = _entries.remove(key);
+    if (cached != null) {
+      _entries[key] = cached;
+      return cached;
+    }
+    final future = client.adminItemsApi
+        .getRemoteImages(
+          itemId,
+          imageType: ImageType.backdrop,
+          includeAllLanguages: true,
+        )
+        .then((result) => pickTextlessStills(result['Images'] as List? ?? const []))
+        .catchError((Object _) => const <String>[]);
+    _entries[key] = future;
+    while (_entries.length > _maxEntries) {
+      _entries.remove(_entries.keys.first);
+    }
+    return future;
+  }
+
+  @visibleForTesting
+  void clear() => _entries.clear();
+}
+
+/// Crossfades a focused card through its title's stills, with a slow push-in
+/// on each. Draws nothing until the first still has loaded, so the card's
+/// own art shows meanwhile. [onStill] reports the still on screen, which the
+/// details drawer keeps when it opens.
+class PeekStillsLayer extends StatefulWidget {
+  const PeekStillsLayer({
+    super.key,
+    required this.client,
+    required this.itemId,
+    this.onStill,
+    this.maxDecodeWidth = 960,
+  });
+
+  final MediaServerClient client;
+  final String itemId;
+  final ValueChanged<String?>? onStill;
+  final int maxDecodeWidth;
+
+  @override
+  State<PeekStillsLayer> createState() => _PeekStillsLayerState();
+}
+
+class _PeekStillsLayerState extends State<PeekStillsLayer> {
+  List<String> _stills = const [];
+  int _index = -1;
+  Timer? _timer;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(PeekStillsLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.itemId != widget.itemId ||
+        oldWidget.client.baseUrl != widget.client.baseUrl) {
+      _start();
+    }
+  }
+
+  void _start() {
+    _timer?.cancel();
+    final generation = ++_generation;
+    _stills = const [];
+    _index = -1;
+    PeekStillsCache.instance.load(widget.client, widget.itemId).then((stills) {
+      if (!mounted || generation != _generation || stills.isEmpty) return;
+      _stills = stills;
+      _timer = Timer(kPeekStillFirstDelay, () => _advance(generation));
+    });
+  }
+
+  Future<void> _advance(int generation) async {
+    if (!mounted || generation != _generation || _stills.isEmpty) return;
+    final next = (_index + 1) % _stills.length;
+    final url = _stills[next];
+    try {
+      await precacheImage(NetworkImage(url), context);
+    } catch (_) {
+      // A still that fails to load is skipped; the timer moves on.
+    }
+    if (!mounted || generation != _generation) return;
+    setState(() => _index = next);
+    widget.onStill?.call(url);
+    if (_stills.length > 1) {
+      _timer = Timer(kPeekStillEvery, () => _advance(generation));
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _generation++;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = _index >= 0 ? _stills[_index] : null;
+    return IgnorePointer(
+      child: AnimatedSwitcher(
+        duration: _kPeekStillFade,
+        child: url == null
+            ? const SizedBox.expand(key: ValueKey('no-still'))
+            : _PushIn(
+                key: ValueKey(url),
+                child: BoundedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  fadeInDuration: Duration.zero,
+                  maxWidth: widget.maxDecodeWidth,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// A slow zoom from 1.0 to 1.06 across a still's time on screen.
+class _PushIn extends StatefulWidget {
+  const _PushIn({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<_PushIn> createState() => _PushInState();
+}
+
+class _PushInState extends State<_PushIn> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: kPeekStillEvery + _kPeekStillFade * 2,
+  )..forward();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 1.0, end: 1.06).animate(
+          CurvedAnimation(parent: _controller, curve: Curves.easeOut),
+        ),
+        child: SizedBox.expand(child: widget.child),
+      ),
+    );
+  }
+}

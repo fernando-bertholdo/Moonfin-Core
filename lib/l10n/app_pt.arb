@@ -9446,5 +9446,13 @@
         "description": "Sidebar style: the standard rail that grows into a labeled list"
     },
   "searchTopResults": "Melhores resultados",
-  "searchToRequest": "Para pedir"
+  "searchToRequest": "Para pedir",
+  "homePeekCards": "Prévia nos cards",
+  "homePeekCardsDescription": "Ao parar num card, ele mostra fotos de cena do título, e Enter ou um clique abre os detalhes embaixo da fileira",
+  "homePeekFullPage": "Página completa",
+  "homePeekBackToRow": "voltar para a fileira",
+  "homePeekNextRow": "próxima fileira",
+  "homeArrivalNew": "Novo",
+  "homeArrivalBadges": "Novidades na Minha lista",
+  "homeArrivalBadgesDescription": "Marca os títulos da sua lista que ficaram disponíveis desde a sua última visita neste aparelho"
 }

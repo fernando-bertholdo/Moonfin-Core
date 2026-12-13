@@ -18731,5 +18731,21 @@
   "watchlistRemoved": "{title} was removed from your Watchlist",
   "@watchlistRemoved": {"description": "Snackbar after taking a title off the Watchlist", "placeholders": {"title": {"type": "String"}}},
   "undo": "Undo",
-  "@undo": {"description": "Snackbar action that reverts the last change"}
+  "@undo": {"description": "Snackbar action that reverts the last change"},
+  "homePeekCards": "Peek cards",
+  "@homePeekCards": {"description": "Setting that makes a focused Home card cycle through stills and open a details drawer"},
+  "homePeekCardsDescription": "A card that stays focused shows stills of the title, and Enter or a click opens its details under the row",
+  "@homePeekCardsDescription": {"description": "Description of the peek cards setting"},
+  "homePeekFullPage": "Full page",
+  "@homePeekFullPage": {"description": "Drawer button that opens the item's full details page"},
+  "homePeekBackToRow": "back to the row",
+  "@homePeekBackToRow": {"description": "Key hint in the details drawer: Up returns to the card"},
+  "homePeekNextRow": "next row",
+  "@homePeekNextRow": {"description": "Key hint in the details drawer: Down goes to the next row"},
+  "homeArrivalNew": "New",
+  "@homeArrivalNew": {"description": "Badge on a watchlist card that became available since the last visit"},
+  "homeArrivalBadges": "New on your watchlist",
+  "@homeArrivalBadges": {"description": "Setting that marks watchlist titles that became available"},
+  "homeArrivalBadgesDescription": "Marks titles on your watchlist that became available since your last visit on this device",
+  "@homeArrivalBadgesDescription": {"description": "Description of the watchlist arrival badges setting"}
 }

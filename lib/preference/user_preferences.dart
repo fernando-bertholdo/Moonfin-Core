@@ -480,6 +480,10 @@ class UserPreferences extends ChangeNotifier {
     // Per account but never synced: Mine or Everyone on the Recordings
     // screen, which only means something for that user on that server.
     'pref_livetv_recordings_scope',
+    // Per account but never synced: when this device last opened the Home,
+    // and the watchlist arrivals already opened since.
+    'pref_home_arrivals_last_visit',
+    'pref_home_arrivals_opened',
     // Newly synced settings. Anything that goes to the server profile has to be stored
     // per server and user, or one server's value is read back on the next.
     'all_genres_image_type',
@@ -546,6 +550,8 @@ class UserPreferences extends ChangeNotifier {
     'pref_favorites_view_style',
     'pref_group_items_into_collections',
     'pref_home_row_info_overlay',
+    'pref_home_peek_cards',
+    'pref_home_arrival_badges',
     'pref_imdb_rows_sort_by',
     'pref_imdb_rows_sort_order',
     'pref_interface_style',
@@ -1531,6 +1537,36 @@ class UserPreferences extends ChangeNotifier {
   static final homeRowInfoOverlay = Preference(
     key: 'pref_home_row_info_overlay',
     defaultValue: PlatformDetection.isTV,
+  );
+
+  /// Desktop Modern rows: a card that stays focused cycles through textless
+  /// stills of its title, and Enter or a click opens a details drawer under
+  /// the row instead of the item page.
+  static final homePeekCards = Preference(
+    key: 'pref_home_peek_cards',
+    defaultValue: false,
+  );
+
+  /// Marks titles on the Seerr watchlist row that became available since the
+  /// last Home visit on this device.
+  static final homeArrivalBadges = Preference(
+    key: 'pref_home_arrival_badges',
+    defaultValue: false,
+  );
+
+  /// When this device last opened the Home for the active profile, as an
+  /// ISO 8601 UTC time. Never synced: arrivals are "since your last visit
+  /// here".
+  static final homeArrivalsLastVisit = Preference<String>(
+    key: 'pref_home_arrivals_last_visit',
+    defaultValue: '',
+  );
+
+  /// Comma separated Seerr ids of arrivals already opened, which drop their
+  /// New badge.
+  static final homeArrivalsOpened = Preference<String>(
+    key: 'pref_home_arrivals_opened',
+    defaultValue: '',
   );
 
   static final favoritesViewStyle = EnumPreference(
