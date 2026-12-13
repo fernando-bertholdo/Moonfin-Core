@@ -56,7 +56,8 @@ double modernDetailsWidth({
   }
   final viewport = controller.position.viewportDimension;
   final stride = itemExtent + itemSpacing;
-  final contentWidth = leadingInset +
+  final contentWidth =
+      leadingInset +
       itemCount * stride -
       itemSpacing +
       (focusedWidth - itemExtent) +
@@ -77,6 +78,10 @@ class ModernCardExpansion {
   final pressedKey = ValueNotifier<String?>(null);
   final hoveredKey = ValueNotifier<String?>(null);
   final settledKey = ValueNotifier<String?>(null);
+
+  /// One open card at a time: while the pointer grows a card, the card focus
+  /// grew shrinks back until a key is pressed again.
+  bool singleExpansion = false;
   late final Listenable listenable = Listenable.merge([
     pressedKey,
     hoveredKey,
@@ -165,24 +170,33 @@ class ModernGlideBuilder extends StatelessWidget {
   final int index;
   final UserPreferences prefs;
   final Widget Function(BuildContext context, double open, bool hovered)
-      builder;
+  builder;
 
   @override
   Widget build(BuildContext context) {
     final pointerLive = InputModeTracker.pointerIsLive(context);
-    return SelectorBuilder<bool>(
+    return SelectorBuilder<(bool, bool)>(
       listenable: expansion.hoveredKey,
-      select: () => expansion.hoveredKey.value == cardKey,
-      builder: (context, hovered) {
+      select: () {
+        final key = expansion.hoveredKey.value;
+        return (key == cardKey, key != null && key != cardKey);
+      },
+      builder: (context, hover) {
+        final (hovered, otherHovered) = hover;
         final hoverOpen = hovered && pointerLive;
+        // The pointer growing another card wins over focus, so only one card
+        // is open at a time.
+        final focusYields =
+            expansion.singleExpansion && otherHovered && pointerLive;
         return TweenAnimationBuilder<double>(
           tween: Tween(end: hoverOpen ? 1.0 : 0.0),
-          duration:
-              prefs.get(UserPreferences.modernCardTransitionSpeed).duration,
+          duration: prefs
+              .get(UserPreferences.modernCardTransitionSpeed)
+              .duration,
           curve: Curves.easeInOutCubic,
           builder: (context, hover, _) => SelectorBuilder<double>(
             listenable: glide,
-            select: () => glide.openness(index),
+            select: () => focusYields ? 0.0 : glide.openness(index),
             builder: (context, open) =>
                 builder(context, math.max(open, hover), hoverOpen),
           ),
@@ -314,7 +328,8 @@ class ModernCardDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final overview = this.overview ?? '';
-    final hasAnyRating = communityRating != null ||
+    final hasAnyRating =
+        communityRating != null ||
         criticRating != null ||
         additionalRatings.isNotEmpty;
     if (!hasAnyRating && overview.isEmpty) {
@@ -342,7 +357,9 @@ class ModernCardDetails extends StatelessWidget {
             communityRating: communityRating,
             criticRating: criticRating,
             personalRating: personalRating,
-            enableAdditionalRatings: prefs.get(ratingSettings.additionalRatings),
+            enableAdditionalRatings: prefs.get(
+              ratingSettings.additionalRatings,
+            ),
             enabledRatings: prefs.get(ratingSettings.sources),
             showLabels: prefs.get(ratingSettings.labels),
             showBadges: prefs.get(ratingSettings.badges),

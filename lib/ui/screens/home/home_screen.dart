@@ -5304,6 +5304,9 @@ class _ContentRowsState extends State<_ContentRows>
   @override
   Widget build(BuildContext context) {
     final rows = widget.viewModel.rows;
+    // Fork (Home F): one open card at a time, so the mouse and the keyboard
+    // don't each grow one.
+    _v2Expansion.singleExpansion = _peekCardsEnabled();
     // Guard against a stale focused-row index pointing past the end of the
     // (potentially shorter) new row list
     if (_activeFocusedRowIndex != null &&
