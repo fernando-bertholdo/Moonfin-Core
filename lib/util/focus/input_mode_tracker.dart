@@ -43,6 +43,11 @@ class InputModeTracker extends StatefulWidget {
 
   static _InputModeTrackerState? _instance;
 
+  /// Fork (Home F): true from a key press until the pointer clicks or
+  /// scrolls. A mouse merely passing over the screen doesn't end it, so what
+  /// the arrow keys picked stays picked while the mouse drifts across cards.
+  static final keyboardChoiceHeld = ValueNotifier<bool>(false);
+
   @override
   State<InputModeTracker> createState() => _InputModeTrackerState();
 }
@@ -71,6 +76,7 @@ class _InputModeTrackerState extends State<InputModeTracker> {
 
   bool _onHardwareKey(KeyEvent event) {
     if (event is KeyDownEvent || event is KeyRepeatEvent) {
+      InputModeTracker.keyboardChoiceHeld.value = true;
       _setPointerLive(false);
       _setMode(InputMode.keyboard);
     }
@@ -82,12 +88,18 @@ class _InputModeTrackerState extends State<InputModeTracker> {
     _setMode(InputMode.pointer);
   }
 
+  void _onPointerScroll(PointerEvent event) {
+    InputModeTracker.keyboardChoiceHeld.value = false;
+    _onPointer(event);
+  }
+
   void _setPointerLive(bool live) {
     if (_pointerLive == live) return;
     setState(() => _pointerLive = live);
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    InputModeTracker.keyboardChoiceHeld.value = false;
     InputModeTracker._lastPointerDownPosition = event.position;
     _onPointer(event);
   }
@@ -111,7 +123,8 @@ class _InputModeTrackerState extends State<InputModeTracker> {
       behavior: HitTestBehavior.translucent,
       onPointerDown: _onPointerDown,
       onPointerHover: _onPointer,
-      onPointerSignal: _onPointer,
+      onPointerSignal: _onPointerScroll,
+      onPointerPanZoomStart: _onPointerScroll,
       child: _InputModeProvider(
         mode: _mode,
         child: _PointerLiveProvider(

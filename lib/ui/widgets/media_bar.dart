@@ -41,6 +41,7 @@ import '../../util/language_matching.dart';
 import '../../util/overlay_color_palette.dart';
 import '../../util/overview_text.dart';
 import '../../util/platform_detection.dart';
+import '../../data/utils/home_f_hero.dart';
 import '../../l10n/app_localizations.dart';
 import '../util/error_message.dart';
 import '../../playback/appletv_preview_player.dart';
@@ -85,15 +86,8 @@ class MediaBar extends StatefulWidget {
   /// Fork (Home F): on desktop, peek cards bring their own hero, which takes
   /// the place of the default bar and of the short banner. Other styles,
   /// picked on purpose, stay as they are.
-  static bool fHeroTakesOver(UserPreferences prefs) {
-    if (PlatformDetection.useMobileUi) return false;
-    if (!prefs.get(UserPreferences.homePeekCards)) return false;
-    final mode = UserPreferences.normalizeMediaBarMode(
-      prefs.get(UserPreferences.mediaBarMode),
-    );
-    return mode == UserPreferences.mediaBarModeMoonfin ||
-        mode == UserPreferences.mediaBarModeBanner;
-  }
+  static bool fHeroTakesOver(UserPreferences prefs) =>
+      homeFHeroTakesOver(prefs);
 
   /// The decode width of the backdrop layer, shared by the widget and every
   /// precache of a neighbouring slide. Built from the screen rather than the
@@ -153,6 +147,7 @@ class _MediaBarState extends State<MediaBar>
     with WidgetsBindingObserver
     implements AudioOwnable {
   static const _openTimeout = Duration(seconds: 10);
+  DateTime? _cycleStartedAt;
   static const _previewRevealDelay = Duration(seconds: 3);
   static const _trailerPrepareDebounce = Duration(milliseconds: 500);
   static const _trailerResolveTimeout = Duration(seconds: 10);
@@ -808,11 +803,13 @@ class _MediaBarState extends State<MediaBar>
 
   void _startAutoAdvance() {
     _autoAdvanceTimer?.cancel();
+    _cycleStartedAt = null;
     if (!widget.prefs.get(UserPreferences.mediaBarAutoAdvance)) return;
     if (widget.externallyPaused) return;
     if (_isTrailerPlaying) return;
     if (!_isHomeRouteActive) return;
     final intervalMs = widget.prefs.get(UserPreferences.mediaBarIntervalMs);
+    _cycleStartedAt = DateTime.now();
     _autoAdvanceTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) {
       if (_isPaused ||
           _isTrailerPlaying ||
@@ -831,6 +828,22 @@ class _MediaBarState extends State<MediaBar>
       final nextIndex = (_currentIndex + 1) % items.length;
       _goToPage(nextIndex);
     });
+  }
+
+  /// Fork (Home F): how far the current slide is through its turn, from 0 to
+  /// 1, or null while the bar is not moving on by itself (paused under the
+  /// mouse, a trailer playing, auto advance off). The hero's active dot fills
+  /// with it.
+  double? _slideProgress() {
+    final started = _cycleStartedAt;
+    final timer = _autoAdvanceTimer;
+    if (started == null || timer == null || !timer.isActive || _isPaused) {
+      return null;
+    }
+    final intervalMs = widget.prefs.get(UserPreferences.mediaBarIntervalMs);
+    if (intervalMs <= 0) return null;
+    final elapsed = DateTime.now().difference(started).inMilliseconds;
+    return (elapsed / intervalMs).clamp(0.0, 1.0);
   }
 
   /// Whether the current slide's trailer is still on its way, so the bar
@@ -2361,11 +2374,10 @@ class _MediaBarState extends State<MediaBar>
                             currentItem.tmdbId != null &&
                             arrived.contains(currentItem.tmdbId),
                         focused: widget.focusNode?.hasFocus ?? false,
-                        dots: items.length > 5 ? 5 : items.length,
-                        activeDot: FHeroInfo.activeDotFor(
-                          _currentIndex,
-                          items.length,
-                        ),
+                        dots: items.length,
+                        activeDot: _currentIndex,
+                        progress: _slideProgress,
+                        onDot: _goToPage,
                         title: ConstrainedBox(
                           constraints: const BoxConstraints(
                             maxWidth: 620,

@@ -3,9 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:moonfin/data/models/home_row.dart';
 import 'package:moonfin/data/models/media_bar_slide_item.dart';
 import 'package:moonfin/data/models/media_bar_state.dart';
 import 'package:moonfin/data/services/background_service.dart';
+import 'package:moonfin/data/utils/home_f_hero.dart';
 import 'package:moonfin/data/viewmodels/media_bar_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
@@ -154,5 +156,67 @@ void main() {
     await prefs.set(UserPreferences.homePeekCards, true);
     await prefs.set(UserPreferences.homeRowsStyle, HomeRowsStyle.carousel);
     expect(effectiveHomeRowsStyle(prefs), HomeRowsStyle.carousel);
+  });
+
+  testWidgets('one dot per title, the current one a bar', (tester) async {
+    await pumpBar(tester);
+    final dots = tester.widget<FHeroDots>(find.byType(FHeroDots));
+    expect(dots.count, 2);
+    expect(dots.active, 0);
+    await unmount(tester);
+  });
+
+  testWidgets('the bar fills with the title\'s turn and holds when paused', (
+    tester,
+  ) async {
+    double? progress = 0.25;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: FHeroDots(count: 6, active: 2, progress: () => progress),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+    FractionallySizedBox fill() =>
+        tester.widget<FractionallySizedBox>(find.byType(FractionallySizedBox));
+    expect(fill().widthFactor, closeTo(0.25, 0.01));
+    progress = 0.8;
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(fill().widthFactor, closeTo(0.8, 0.01));
+    progress = null;
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(fill().widthFactor, closeTo(0.8, 0.01));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('the F hero keeps to six titles', () {
+    expect(fHeroMaxSlides, 6);
+  });
+
+  test('Continue Watching and Next Up lie down under peek cards', () async {
+    const resume = HomeRow(
+      id: 'resume',
+      title: 'Continue Watching',
+      rowType: HomeRowType.resume,
+    );
+    const nextUp = HomeRow(
+      id: 'nextup',
+      title: 'Next Up',
+      rowType: HomeRowType.nextUp,
+    );
+    const latest = HomeRow(
+      id: 'latest',
+      title: 'Latest',
+      rowType: HomeRowType.latestMedia,
+    );
+    await prefs.set(UserPreferences.homeRowsStyle, HomeRowsStyle.v1);
+    for (final row in [resume, nextUp]) {
+      expect(isHomeRowModern(row, prefs), isFalse);
+      expect(homeRowImageTypeForRow(row, prefs), ImageType.thumb);
+    }
+    expect(isHomeRowModern(latest, prefs), isTrue);
+    await prefs.set(UserPreferences.homePeekCards, false);
+    expect(isHomeFContinueRow(resume, prefs), isFalse);
   });
 }

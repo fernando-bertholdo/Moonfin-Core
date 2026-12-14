@@ -7020,6 +7020,13 @@ class _ContentRowsState extends State<_ContentRows>
                         suppressImageFocusBorder: showPreviewVideo,
                         suppressFocusGlow: suppressFocusGlow,
                         onHoverStart: () {
+                          // Fork (Home F): while the arrow keys hold a card,
+                          // a passing mouse changes nothing until it clicks
+                          // or scrolls.
+                          if (_peekCardsEnabled() &&
+                              InputModeTracker.keyboardChoiceHeld.value) {
+                            return;
+                          }
                           unawaited(
                             _revealAndScrollToPinnedInfo(fromMouseHover: true),
                           );

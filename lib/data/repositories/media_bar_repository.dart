@@ -19,11 +19,13 @@ import '../services/library_scope_service.dart';
 import '../services/plugin_sync_service.dart';
 import '../utils/blocked_ratings.dart';
 import '../utils/bounded_concurrency.dart';
+import '../utils/home_f_hero.dart';
 import '../utils/latest_media_row_normalizer.dart';
+import 'f_hero_picks.dart';
+import 'seerr_repository.dart';
 import 'tmdb_repository.dart';
 
 class MediaBarRepository {
-
   final MediaServerClient _client;
   final UserPreferences _prefs;
   final _random = math.Random();
@@ -48,17 +50,40 @@ class MediaBarRepository {
 
     final contentType = _prefs.get(UserPreferences.mediaBarContentType);
 
-    final maxItems =
+    final savedCount =
         int.tryParse(_prefs.get(UserPreferences.mediaBarItemCount)) ?? 10;
+    // Fork (Home F): the hero shows one dot per title, so it keeps to six.
+    final maxItems = homeFHeroTakesOver(_prefs)
+        ? math.min(savedCount, fHeroMaxSlides)
+        : savedCount;
     // The pickers in settings are open to everyone and the filtering below is
     // plain item queries, so a plugin is not needed to honour the choice.
     final libraryIds = _splitCsv(UserPreferences.mediaBarLibraryIds);
     final collectionIds = _splitCsv(UserPreferences.mediaBarCollectionIds);
-    final excludedGenres = _splitCsv(
-      UserPreferences.mediaBarExcludedGenres,
-    ).toSet();
+    final excludedGenres = _splitCsv(UserPreferences.mediaBarExcludedGenres)
+        .toSet();
 
     final fetchLimit = maxItems + 2;
+
+    // Fork (Home F): the hero picks its own titles, what the world is
+    // watching that the library already has first, then the best recent
+    // releases. Too few of those and it falls back to the chosen source.
+    if (homeFHeroTakesOver(_prefs)) {
+      final excluded = _splitCsv(UserPreferences.mediaBarExcludedGenres)
+          .toSet();
+      final picks = await _fHeroPicks(
+        contentType == 'movies'
+            ? const ['Movie']
+            : contentType == 'tvshows'
+            ? const ['Series']
+            : const ['Movie', 'Series'],
+        maxItems,
+        _usableFor(excluded),
+      );
+      if (picks.length >= 3) {
+        return MediaBarReady([for (final item in picks) _toSlideItem(item)]);
+      }
+    }
 
     final includeTypes = switch (contentType) {
       'movies' => const ['Movie'],
@@ -160,40 +185,38 @@ class MediaBarRepository {
       final enough = maxItems * 2;
       final parents = allParentIds.toList();
       if (!dated) parents.shuffle(_random);
-      final batches = await mapBounded(
-        parents,
-        _sourceConcurrency,
-        (parentId) async {
-          if (!dated && usableCount >= enough) return null;
-          final kept = <Map<String, dynamic>>[];
-          try {
-            final batch = await _fetchItems(
-              allParentItemTypes[parentId] ?? includeTypes,
-              fetchLimit,
-              parentId: parentId,
-            );
-            for (final item in batch) {
-              final id = item['Id']?.toString();
-              if (id != null && !seenIds.add(id)) continue;
-              // A server can send movies outside the window (Silo ignores the
-              // date floor), so they're dropped before they count, or they'd
-              // stop the search before a later source's new ones come in.
-              if (newMovieDays != null &&
-                  item['Type'] == 'Movie' &&
-                  mediaBarNewMovieOf(item, days: newMovieDays, now: now) ==
-                      null) {
-                continue;
-              }
-              if (!usable(item)) continue;
-              kept.add(item);
-              usableCount++;
+      final batches = await mapBounded(parents, _sourceConcurrency, (
+        parentId,
+      ) async {
+        if (!dated && usableCount >= enough) return null;
+        final kept = <Map<String, dynamic>>[];
+        try {
+          final batch = await _fetchItems(
+            allParentItemTypes[parentId] ?? includeTypes,
+            fetchLimit,
+            parentId: parentId,
+          );
+          for (final item in batch) {
+            final id = item['Id']?.toString();
+            if (id != null && !seenIds.add(id)) continue;
+            // A server can send movies outside the window (Silo ignores the
+            // date floor), so they're dropped before they count, or they'd
+            // stop the search before a later source's new ones come in.
+            if (newMovieDays != null &&
+                item['Type'] == 'Movie' &&
+                mediaBarNewMovieOf(item, days: newMovieDays, now: now) ==
+                    null) {
+              continue;
             }
-          } catch (_) {
-            // Keep fetching remaining libraries if one fails
+            if (!usable(item)) continue;
+            kept.add(item);
+            usableCount++;
           }
-          return kept;
-        },
-      );
+        } catch (_) {
+          // Keep fetching remaining libraries if one fails
+        }
+        return kept;
+      });
       // Each library comes back newest first, so a dated source takes one
       // title from each in turn.
       final allItems = dated
@@ -284,6 +307,92 @@ class MediaBarRepository {
       }
       return MediaBarError(e);
     }
+  }
+
+  /// Fork (Home F): the hero's own pick, see [FHeroPicks]. Any source that
+  /// fails just adds nothing.
+  Future<List<Map<String, dynamic>>> _fHeroPicks(
+    List<String> types,
+    int max,
+    bool Function(Map<String, dynamic>) usable,
+  ) async {
+    final now = DateTime.now();
+    Future<List<String>> buzzIds() async {
+      try {
+        final seerr = await GetIt.instance.getAsync<SeerrRepository>();
+        await seerr.ensureInitialized();
+        if (!seerr.isAvailable) return const [];
+        final pages = await Future.wait([
+          for (var page = 0; page < 3; page++)
+            seerr
+                .getTrending(offset: page * 20)
+                .timeout(const Duration(seconds: 5)),
+        ]);
+        return [
+          for (final page in pages)
+            for (final r in page.results)
+              if (r.isAvailable &&
+                  types.contains(r.mediaType == 'tv' ? 'Series' : 'Movie'))
+                ?r.mediaInfo?.jellyfinMediaId,
+        ];
+      } catch (_) {
+        return const [];
+      }
+    }
+
+    Future<List<Map<String, dynamic>>> query({
+      List<String>? ids,
+      DateTime? since,
+    }) async {
+      try {
+        final response = await _client.itemsApi
+            .getItems(
+              ids: ids,
+              includeItemTypes: types,
+              sortBy: ids == null ? 'PremiereDate' : null,
+              sortOrder: ids == null ? 'Descending' : null,
+              recursive: true,
+              collapseBoxSetItems: false,
+              limit: ids == null ? 60 : null,
+              minPremiereDate: since,
+              filters: ids == null ? const ['IsUnplayed'] : null,
+              fields: _fields,
+              enableUserData: true,
+              enableTotalRecordCount: false,
+              enableImageTypes: 'Backdrop,Logo,Banner',
+            )
+            .timeout(const Duration(seconds: 10));
+        return (response['Items'] as List? ?? []).cast<Map<String, dynamic>>();
+      } catch (_) {
+        return const [];
+      }
+    }
+
+    final results = await Future.wait([
+      buzzIds().then(
+        (ids) async => (
+          ids,
+          ids.isEmpty
+              ? const <Map<String, dynamic>>[]
+              : await query(ids: ids.toSet().toList()),
+        ),
+      ),
+      query(since: now.subtract(FHeroPicks.freshWindow))
+          .then((items) => (const <String>[], items)),
+    ]);
+    final (ids, buzz) = results[0];
+    final fresh = results[1].$2;
+    return FHeroPicks.rank(
+      buzzIds: ids,
+      buzzItems: {
+        for (final item in buzz)
+          if (item['Id']?.toString() case final id?) id: item,
+      },
+      fresh: fresh,
+      usable: usable,
+      now: now,
+      max: max,
+    );
   }
 
   List<Map<String, dynamic>> _selectItemsWithBackdrops(
@@ -536,9 +645,8 @@ class MediaBarRepository {
     String? parentId,
   }) async {
     try {
-      final hideWatched = _prefs.containsPreference(
-            UserPreferences.hideWatchedInRecentRows,
-          )
+      final hideWatched =
+          _prefs.containsPreference(UserPreferences.hideWatchedInRecentRows)
           ? _prefs.get(UserPreferences.hideWatchedInRecentRows)
           : null;
       final tv = itemTypes == null || itemTypes.contains('Series');
@@ -599,7 +707,11 @@ class MediaBarRepository {
       if (statusCode == 401 || statusCode == 403) {
         return const <Map<String, dynamic>>[];
       }
-      return _fetchItemsFromFallbackSource(itemTypes, limit, parentId: parentId);
+      return _fetchItemsFromFallbackSource(
+        itemTypes,
+        limit,
+        parentId: parentId,
+      );
     }
   }
 
@@ -799,7 +911,9 @@ class MediaBarRepository {
     final now = DateTime.now();
     return (response['Items'] as List? ?? [])
         .cast<Map<String, dynamic>>()
-        .where((episode) => isRecentlyAiredEpisode(episode, now: now, days: days))
+        .where(
+          (episode) => isRecentlyAiredEpisode(episode, now: now, days: days),
+        )
         .toList();
   }
 
@@ -972,10 +1086,10 @@ class MediaBarRepository {
     Set<String> excludedGenres,
   ) async {
     if (external.isEmpty) return library;
-    final chosen = (<Object>[...library, ...external.take(maxItems)]
-          ..shuffle(_random))
-        .take(maxItems)
-        .toList();
+    final chosen = (<Object>[
+      ...library,
+      ...external.take(maxItems),
+    ]..shuffle(_random)).take(maxItems).toList();
     final slides = <String, MediaBarSlideItem>{};
     await mapBounded(
       chosen.whereType<ImdbExternalListItem>().toList(),
@@ -1039,8 +1153,7 @@ class MediaBarRepository {
       runtime: runTimeTicks != null
           ? Duration(microseconds: runTimeTicks ~/ 10)
           : null,
-      communityRating:
-          (details?['rating'] as num?)?.toDouble() ?? item.rating,
+      communityRating: (details?['rating'] as num?)?.toDouble() ?? item.rating,
       tmdbId: tmdbId,
       imdbId: imdbId,
       itemType: item.type == 'Series' ? 'Series' : 'Movie',
@@ -1182,7 +1295,8 @@ bool isRecentlyAiredEpisode(
   if (episode['LocationType'] == 'Virtual') return false;
   final aired = DateTime.tryParse(episode['PremiereDate'] as String? ?? '');
   if (aired == null) return false;
-  return !aired.isAfter(now) && !aired.isBefore(now.subtract(Duration(days: days)));
+  return !aired.isAfter(now) &&
+      !aired.isBefore(now.subtract(Duration(days: days)));
 }
 
 int _seasonOf(Map<String, dynamic> episode) =>

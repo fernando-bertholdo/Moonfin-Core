@@ -65,11 +65,21 @@ HomeRowsStyle effectiveHomeRowsStyle(UserPreferences prefs) {
   return style;
 }
 
+/// Fork (Home F): with peek cards on desktop, Continue Watching and Next Up
+/// lie down, as on the TVs: a wide card per title, the episode's own picture
+/// for an episode and the landscape poster for a film. They draw as Classic
+/// rows, like the other wide-artwork rows.
+bool isHomeFContinueRow(HomeRow row, UserPreferences prefs) =>
+    !PlatformDetection.useMobileUi &&
+    prefs.get(UserPreferences.homePeekCards) &&
+    !row.isAudio &&
+    (row.rowType == HomeRowType.resume || row.rowType == HomeRowType.nextUp);
+
 bool isHomeRowModern(HomeRow row, UserPreferences prefs) {
   if (!effectiveHomeRowsStyle(prefs).usesModernCards) {
     return false;
   }
-  if (_isWideArtworkRow(row)) {
+  if (_isWideArtworkRow(row) || isHomeFContinueRow(row, prefs)) {
     return false;
   }
   return !isGameHomeRow(row);
@@ -224,7 +234,7 @@ ImageType homeRowImageTypeForRow(
   if (row.isAudio) {
     return ImageType.poster;
   }
-  if (isSeerrFilterRow(row)) {
+  if (isSeerrFilterRow(row) || isHomeFContinueRow(row, prefs)) {
     return ImageType.thumb;
   }
   if (row.rowType == HomeRowType.latestMedia && _isLatestMusicRow(row)) {

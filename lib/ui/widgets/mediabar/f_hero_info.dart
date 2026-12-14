@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../../data/models/media_bar_slide_item.dart';
 import '../../../l10n/app_localizations.dart';
@@ -14,6 +15,11 @@ class FHeroInfo extends StatelessWidget {
   final bool focused;
   final int dots;
   final int activeDot;
+
+  /// How far the active slide is through its turn (0 to 1), or null while
+  /// the hero is not moving on by itself. Read every frame.
+  final double? Function()? progress;
+  final ValueChanged<int>? onDot;
   final VoidCallback onPlay;
   final VoidCallback onMoreInfo;
 
@@ -25,6 +31,8 @@ class FHeroInfo extends StatelessWidget {
     required this.focused,
     required this.dots,
     required this.activeDot,
+    this.progress,
+    this.onDot,
     required this.onPlay,
     required this.onMoreInfo,
   });
@@ -33,12 +41,6 @@ class FHeroInfo extends StatelessWidget {
   static const _mute = Color(0xFFA7ADB9);
   static const _ok = Color(0xFF3ECF8E);
   static const _body = Color(0xFFD6D9DF);
-
-  /// One dot per slide up to five, then each dot stands for a share of the run.
-  static int activeDotFor(int index, int total, {int maxDots = 5}) =>
-      total <= maxDots
-      ? index
-      : ((index / total) * maxDots).floor().clamp(0, maxDots - 1);
 
   static String runtimeLabel(Duration? runtime) {
     if (runtime == null || runtime.inMinutes <= 0) return '';
@@ -160,17 +162,12 @@ class FHeroInfo extends StatelessWidget {
             // buttons.
             if (dots > 1) ...[
               const SizedBox(width: 22),
-              for (var i = 0; i < dots; i++)
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 250),
-                  margin: const EdgeInsets.only(right: 10),
-                  width: i == activeDot ? 34 : 12,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: i == activeDot ? Colors.white : Colors.white54,
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                ),
+              FHeroDots(
+                count: dots,
+                active: activeDot,
+                progress: progress,
+                onTap: onDot,
+              ),
             ],
           ],
         ),
@@ -246,6 +243,108 @@ class _FHeroButtonState extends State<_FHeroButton> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Fork (Home F): one dot per hero title. The current one is a short bar
+/// that fills while its title is on screen; when it is full the hero moves on
+/// and the next dot becomes the bar.
+class FHeroDots extends StatefulWidget {
+  final int count;
+  final int active;
+  final double? Function()? progress;
+  final ValueChanged<int>? onTap;
+
+  const FHeroDots({
+    super.key,
+    required this.count,
+    required this.active,
+    this.progress,
+    this.onTap,
+  });
+
+  static const double dot = 10;
+  static const double bar = 40;
+  static const double gap = 10;
+
+  @override
+  State<FHeroDots> createState() => _FHeroDotsState();
+}
+
+class _FHeroDotsState extends State<FHeroDots>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker(_onTick);
+  double _fill = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.progress != null) _ticker.start();
+  }
+
+  @override
+  void didUpdateWidget(FHeroDots old) {
+    super.didUpdateWidget(old);
+    if (old.active != widget.active) _fill = 0;
+    if (widget.progress != null && !_ticker.isActive) _ticker.start();
+    if (widget.progress == null && _ticker.isActive) _ticker.stop();
+  }
+
+  void _onTick(Duration _) {
+    final value = widget.progress?.call();
+    // Null means the hero is holding still: the bar keeps what it had.
+    if (value == null || (value - _fill).abs() < 0.002) return;
+    setState(() => _fill = value);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < widget.count; i++)
+          GestureDetector(
+            onTap: widget.onTap == null ? null : () => widget.onTap!(i),
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: EdgeInsets.only(
+                right: i == widget.count - 1 ? 0 : FHeroDots.gap,
+              ),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutCubic,
+                width: i == widget.active ? FHeroDots.bar : FHeroDots.dot,
+                height: FHeroDots.dot,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: i == widget.active
+                      ? Colors.white.withValues(alpha: 0.32)
+                      : Colors.white54,
+                  borderRadius: BorderRadius.circular(FHeroDots.dot / 2),
+                ),
+                child: i == widget.active
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: widget.progress == null ? 1 : _fill,
+                          heightFactor: 1,
+                          child: const DecoratedBox(
+                            decoration: BoxDecoration(color: Colors.white),
+                          ),
+                        ),
+                      )
+                    : null,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
