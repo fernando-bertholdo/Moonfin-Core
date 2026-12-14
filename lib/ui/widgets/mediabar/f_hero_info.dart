@@ -5,7 +5,8 @@ import '../../../l10n/app_localizations.dart';
 
 /// Home F: the words of a hero slide, set straight on the picture with no
 /// panel behind them. A kick line, the logo or the title, the status and one
-/// line of facts, two lines of the story, two buttons and a few small dots.
+/// line of facts, two lines of the story, two buttons with a few small dots
+/// beside them.
 class FHeroInfo extends StatelessWidget {
   final MediaBarSlideItem item;
   final Widget title;
@@ -155,13 +156,10 @@ class FHeroInfo extends StatelessWidget {
               ring: focused && !playable,
               onTap: onMoreInfo,
             ),
-          ],
-        ),
-        if (dots > 1) ...[
-          const SizedBox(height: 26),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+            // The dots ride on the buttons' line, so the hero ends at the
+            // buttons.
+            if (dots > 1) ...[
+              const SizedBox(width: 22),
               for (var i = 0; i < dots; i++)
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 250),
@@ -174,8 +172,8 @@ class FHeroInfo extends StatelessWidget {
                   ),
                 ),
             ],
-          ),
-        ],
+          ],
+        ),
       ],
     );
   }

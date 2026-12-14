@@ -800,6 +800,10 @@ class _ContentRowsState extends State<_ContentRows>
     with WidgetsBindingObserver, WindowListener
     implements AudioOwnable {
   static const double _kHomeRowLabelInset = 16.0;
+  // Fork (Home F): room under a row's posters for the title and one line, and
+  // what's added under it so rows sit 32 apart, caption to next title.
+  static const double _kPeekLabelBudget = 64.0;
+  static const double _kPeekRowGap = 8.0;
   static const double _kHomeRowTrailingInset = 20.0;
   static const double _focusedRowExtraSpacing = 20.0;
   static const Duration _focusedRowSpacingDuration = Duration(
@@ -3661,7 +3665,7 @@ class _ContentRowsState extends State<_ContentRows>
         }
         totalHeight += isHomeRowCarousel(row, prefs)
             ? carouselRowPadding(prefs, desktopScale)
-            : modernRowPadding(prefs);
+            : (_peekCardsEnabled() ? _kPeekRowGap : modernRowPadding(prefs));
       } else if (_isLibraryRow(row)) {
         final classicPadding = prefs
             .get(UserPreferences.classicHomeRowsPadding)
@@ -4940,6 +4944,9 @@ class _ContentRowsState extends State<_ContentRows>
     if (PlatformDetection.useMobileUi && row.id != _grownV2RowId) {
       return modernLabelBudget;
     }
+    // Fork (Home F): a focused card shows its title and one line, never the
+    // ratings and story, so a row keeps only that room under its posters.
+    if (_peekCardsEnabled()) return _kPeekLabelBudget;
     return modernMetadataBudget(prefs, UserPreferences.homeRowsRatings);
   }
 
@@ -5177,6 +5184,9 @@ class _ContentRowsState extends State<_ContentRows>
   }
 
   String? _rowSubtitle(HomeRow row, AppLocalizations l10n) {
+    // Fork (Home F): a row is its title alone; where it comes from (Seerr,
+    // MDBList, TMDB) is plumbing the Home doesn't show.
+    if (_peekCardsEnabled()) return null;
     if (row.subtitle != null && row.subtitle!.isNotEmpty) {
       return row.subtitle;
     }
@@ -7106,7 +7116,7 @@ class _ContentRowsState extends State<_ContentRows>
                           card: previewWrappedCard,
                           prefs: prefs,
                           open: glide != null ? v2Open : null,
-                          details: !isCarousel && v2Open >= modernDetailsStart
+                          details: !isCarousel && !_peekCardsEnabled() && v2Open >= modernDetailsStart
                               ? ModernHoverBuilder(
                                   expansion: _v2Expansion,
                                   cardKey: previewKey,

@@ -2348,7 +2348,10 @@ class _MediaBarState extends State<MediaBar>
                   valueListenable: MediaBar.arrivedTmdbIds,
                   builder: (context, arrived, _) => Positioned(
                     left: left,
-                    bottom: widget.rowPeek + 40,
+                    // Fork (Home F): measured on the Mac, rowPeek + 40 put the
+                    // hero's last line on the first row's title. 80 leaves
+                    // 40 between the buttons and that title.
+                    bottom: widget.rowPeek + 80,
                     child: AnimatedSwitcher(
                       duration: const Duration(milliseconds: 300),
                       child: FHeroInfo(
