@@ -551,6 +551,7 @@ class UserPreferences extends ChangeNotifier {
     'pref_group_items_into_collections',
     'pref_home_row_info_overlay',
     'pref_home_peek_cards',
+    'pref_home_live_catalog',
     'pref_home_arrival_badges',
     'pref_imdb_rows_sort_by',
     'pref_imdb_rows_sort_order',
@@ -1545,6 +1546,16 @@ class UserPreferences extends ChangeNotifier {
   static final homePeekCards = Preference(
     key: 'pref_home_peek_cards',
     // Fork: on for every profile of this household (upstream keeps it off).
+    defaultValue: true,
+  );
+
+  /// With peek cards on desktop, a Home that feels alive: a featured wide
+  /// card in some rows, posters that open into a scene now and then, a
+  /// spotlight row of new arrivals and the focused title's colours behind
+  /// the rows.
+  static final homeLiveCatalog = Preference(
+    key: 'pref_home_live_catalog',
+    // Fork: on for this household (upstream keeps it off).
     defaultValue: true,
   );
 

@@ -162,7 +162,15 @@ class ModernGlideBuilder extends StatelessWidget {
     required this.index,
     required this.prefs,
     required this.builder,
+    this.baseListenable,
+    this.baseOf,
   });
+
+  /// Fork (Home F): how open the card is on its own, without focus or hover
+  /// (a featured card, a breathing poster), read again whenever
+  /// [baseListenable] changes. The card eases to it.
+  final Listenable? baseListenable;
+  final double Function()? baseOf;
 
   final RowGlide glide;
   final ModernCardExpansion expansion;
@@ -174,6 +182,24 @@ class ModernGlideBuilder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final baseOf = this.baseOf;
+    final baseListenable = this.baseListenable;
+    if (baseOf == null || baseListenable == null) {
+      return _build(context, 0);
+    }
+    return SelectorBuilder<double>(
+      listenable: baseListenable,
+      select: baseOf,
+      builder: (context, target) => TweenAnimationBuilder<double>(
+        tween: Tween(end: target),
+        duration: const Duration(milliseconds: 520),
+        curve: Curves.easeInOutCubic,
+        builder: (context, base, _) => _build(context, base),
+      ),
+    );
+  }
+
+  Widget _build(BuildContext context, double base) {
     final pointerLive = InputModeTracker.pointerIsLive(context);
     return SelectorBuilder<(bool, bool)>(
       listenable: expansion.hoveredKey,
@@ -197,8 +223,11 @@ class ModernGlideBuilder extends StatelessWidget {
           builder: (context, hover, _) => SelectorBuilder<double>(
             listenable: glide,
             select: () => focusYields ? 0.0 : glide.openness(index),
-            builder: (context, open) =>
-                builder(context, math.max(open, hover), hoverOpen),
+            builder: (context, open) => builder(
+              context,
+              math.max(math.max(open, hover), base),
+              hoverOpen,
+            ),
           ),
         );
       },

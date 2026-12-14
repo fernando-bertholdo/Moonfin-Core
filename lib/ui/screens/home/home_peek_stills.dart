@@ -82,7 +82,9 @@ class PeekStillsCache {
           imageType: ImageType.backdrop,
           includeAllLanguages: true,
         )
-        .then((result) => pickTextlessStills(result['Images'] as List? ?? const []))
+        .then(
+          (result) => pickTextlessStills(result['Images'] as List? ?? const []),
+        )
         .catchError((Object _) => const <String>[]);
     _entries[key] = future;
     while (_entries.length > _maxEntries) {
@@ -106,12 +108,19 @@ class PeekStillsLayer extends StatefulWidget {
     required this.itemId,
     this.onStill,
     this.maxDecodeWidth = 960,
+    this.firstDelay = kPeekStillFirstDelay,
+    this.every = kPeekStillEvery,
   });
 
   final MediaServerClient client;
   final String itemId;
   final ValueChanged<String?>? onStill;
   final int maxDecodeWidth;
+
+  /// Fork (Home F): a card nobody is on (a featured card, a breathing
+  /// poster) passes its scenes more slowly than a focused one.
+  final Duration firstDelay;
+  final Duration every;
 
   @override
   State<PeekStillsLayer> createState() => _PeekStillsLayerState();
@@ -146,7 +155,7 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
     PeekStillsCache.instance.load(widget.client, widget.itemId).then((stills) {
       if (!mounted || generation != _generation || stills.isEmpty) return;
       _stills = stills;
-      _timer = Timer(kPeekStillFirstDelay, () => _advance(generation));
+      _timer = Timer(widget.firstDelay, () => _advance(generation));
     });
   }
 
@@ -163,7 +172,7 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
     setState(() => _index = next);
     widget.onStill?.call(url);
     if (_stills.length > 1) {
-      _timer = Timer(kPeekStillEvery, () => _advance(generation));
+      _timer = Timer(widget.every, () => _advance(generation));
     }
   }
 
@@ -184,6 +193,7 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
             ? const SizedBox.expand(key: ValueKey('no-still'))
             : _PushIn(
                 key: ValueKey(url),
+                duration: widget.every + _kPeekStillFade * 2,
                 child: BoundedNetworkImage(
                   imageUrl: url,
                   fit: BoxFit.cover,
@@ -198,8 +208,9 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
 
 /// A slow zoom from 1.0 to 1.06 across a still's time on screen.
 class _PushIn extends StatefulWidget {
-  const _PushIn({super.key, required this.child});
+  const _PushIn({super.key, required this.child, required this.duration});
   final Widget child;
+  final Duration duration;
 
   @override
   State<_PushIn> createState() => _PushInState();
@@ -208,7 +219,7 @@ class _PushIn extends StatefulWidget {
 class _PushInState extends State<_PushIn> with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: kPeekStillEvery + _kPeekStillFade * 2,
+    duration: widget.duration,
   )..forward();
 
   @override
@@ -221,9 +232,10 @@ class _PushInState extends State<_PushIn> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     return ClipRect(
       child: ScaleTransition(
-        scale: Tween<double>(begin: 1.0, end: 1.06).animate(
-          CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-        ),
+        scale: Tween<double>(
+          begin: 1.0,
+          end: 1.06,
+        ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut)),
         child: SizedBox.expand(child: widget.child),
       ),
     );

@@ -17,6 +17,14 @@ class RowGlide extends ChangeNotifier {
   /// How much wider a fully grown card is than the others.
   double growth = 0;
 
+  /// Fork (Home F): how far a card is grown on its own, without focus, from
+  /// 0 to 1: a featured wide card stays at 1, a breathing poster goes there
+  /// for a while. The scroll counts these widths, so the focus position still
+  /// lands on the row's leading edge.
+  double Function(int index)? baseOpen;
+
+  double _base(int index) => baseOpen?.call(index) ?? 0;
+
   final _position = _Spring();
   final _open = _Spring();
   final _gap = _Spring();
@@ -58,18 +66,34 @@ class RowGlide extends ChangeNotifier {
   double scrollOffset({required double leading, required double stride}) {
     final index = _position.value.floor();
     final fraction = _position.value - index;
+    var before = 0.0;
+    if (baseOpen != null) {
+      for (var i = 0; i < index; i++) {
+        before += growth * _base(i);
+      }
+    }
+    final here = math.max(_base(index), openness(index));
     return leading +
         index * stride +
-        fraction * (stride + growth * openness(index)) +
+        before +
+        fraction * (stride + growth * here) +
         _gap.value;
   }
+
+  /// Fork (Home F): the width a card takes in the row's layout before focus
+  /// grows it, for rows that lay out cards of mixed widths.
+  double baseExtent(int index, double portrait) =>
+      portrait + growth * _base(index);
 
   /// Moves the springs on by [dt] seconds and returns whether anything is
   /// still moving.
   bool tick(double dt) {
-    final cardSpeed =
-        _prefs.get(UserPreferences.modernCardTransitionSpeed).duration;
-    final navSpeed = _prefs.get(UserPreferences.navigationAnimationSpeed).duration;
+    final cardSpeed = _prefs
+        .get(UserPreferences.modernCardTransitionSpeed)
+        .duration;
+    final navSpeed = _prefs
+        .get(UserPreferences.navigationAnimationSpeed)
+        .duration;
     final settle = (cardSpeed > navSpeed ? cardSpeed : navSpeed) * 1.5;
     // A critically damped spring is within 5% of its target after
     // 4.74 / stiffness seconds.

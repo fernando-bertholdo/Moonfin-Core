@@ -99,6 +99,7 @@ import '../../util/home_row_title_localizer.dart';
 import '../../../util/game_library.dart';
 import '../../../util/overview_text.dart';
 import 'home_backdrop.dart';
+import 'home_live_catalog.dart';
 import 'home_arrivals.dart';
 import 'home_peek_drawer.dart';
 import 'home_peek_stills.dart';
@@ -669,10 +670,17 @@ class _HomeShellState extends State<_HomeShell>
 
   @override
   Widget build(BuildContext context) {
-    final backdropStyle = _userPrefs.resolveHomeBackdropStyle();
-    final blurAmount = _userPrefs
+    // Fork (Home F): with the live catalog, the focused title's colours sit
+    // behind the rows: full screen, well blurred and dimmed, so it reads as
+    // light and never as a second picture.
+    final liveBackdrop = HomeLiveCatalog.enabledFor(_userPrefs);
+    final backdropStyle = liveBackdrop
+        ? UserPreferences.homeBackdropFullScreen
+        : _userPrefs.resolveHomeBackdropStyle();
+    final savedBlur = _userPrefs
         .get(UserPreferences.browsingBackgroundBlurAmount)
         .toDouble();
+    final blurAmount = liveBackdrop && savedBlur < 28 ? 28.0 : savedBlur;
     final seasonalEffect = UserPreferences.normalizeSeasonalSurprise(
       _userPrefs.get(UserPreferences.seasonalSurprise),
     );
@@ -714,6 +722,13 @@ class _HomeShellState extends State<_HomeShell>
                       },
                     ),
                   const HomeGradientScrim(),
+                  if (liveBackdrop)
+                    const IgnorePointer(
+                      child: ColoredBox(
+                        color: Color(0x660B0C10),
+                        child: SizedBox.expand(),
+                      ),
+                    ),
                   Positioned.fill(
                     child: _ContentRows(
                       key: _contentRowsKey,
@@ -1009,6 +1024,27 @@ class _ContentRowsState extends State<_ContentRows>
   VoidCallback? _previousFocusContentFromNavbarCallback;
   FocusNode? _lastGlobalPrimaryFocus;
   final _v2Expansion = ModernCardExpansion();
+
+  // Fork (Home F): featured cards, breathing posters and the spotlight row.
+  late final HomeLiveCatalog _live = HomeLiveCatalog(prefs: widget.prefs)
+    ..focusedRowId = (() {
+      final index = _activeFocusedRowIndex;
+      return index == null ? null : _rowIdForIndex(index);
+    })
+    ..hoveredKey = (() => _v2Expansion.hoveredKey.value)
+    ..busy = (() =>
+        _peekDrawerNotifier.value != null ||
+        _activePreviewKey != null ||
+        !_isHomeRouteActive())
+    ..clientFor = _clientForItem
+    ..context = (() => mounted ? context : null);
+
+  bool _liveOn() => HomeLiveCatalog.enabledFor(widget.prefs);
+
+  /// The spotlight row draws its cards taller.
+  double _liveRowScale(HomeRow row) => _liveOn() && _live.isSpotlight(row.id)
+      ? HomeLiveCatalog.spotlightScale
+      : 1.0;
 
   /// The phone row holding the card a tap or the D-pad grew. Only that row
   /// keeps room for a grown card's details, so the rest sit as close as Row
@@ -1553,6 +1589,7 @@ class _ContentRowsState extends State<_ContentRows>
     HardwareKeyboard.instance.removeHandler(_handleGlobalHardwareKey);
     _rowPrefetchDebounce?.cancel();
     _v2Expansion.dispose();
+    _live.dispose();
     _audioArbiter.unregister(this);
     appRouter.routerDelegate.removeListener(_onRouteChanged);
     _resizeCheckDebounce?.cancel();
@@ -2703,9 +2740,22 @@ class _ContentRowsState extends State<_ContentRows>
     required double open,
     required bool showPreviewVideo,
     required bool isCarousel,
+    bool highlighted = true,
+    String? rowId,
+    int? index,
   }) {
     if (open < 0.999 || showPreviewVideo || isCarousel) return const [];
     if (!_peekCardsEnabled()) return const [];
+    // Fork (Home F): a card open with nobody on it only passes its scenes
+    // when the live catalog says so, and more slowly.
+    final idle = !highlighted;
+    if (idle &&
+        (!_liveOn() ||
+            rowId == null ||
+            index == null ||
+            !_live.cyclesScenes(rowId, index))) {
+      return const [];
+    }
     final targetId = peekStillsTargetId(item);
     if (targetId == null) return const [];
     final client = _clientForItem(item);
@@ -2716,6 +2766,10 @@ class _ContentRowsState extends State<_ContentRows>
           key: ValueKey('peek-stills-$previewKey'),
           client: client,
           itemId: targetId,
+          firstDelay: idle
+              ? const Duration(milliseconds: 500)
+              : kPeekStillFirstDelay,
+          every: idle ? const Duration(seconds: 7) : kPeekStillEvery,
           onStill: (url) {
             if (url == null) {
               _peekStillByKey.remove(previewKey);
@@ -2723,6 +2777,117 @@ class _ContentRowsState extends State<_ContentRows>
               _peekStillByKey[previewKey] = url;
             }
           },
+        ),
+      ),
+    ];
+  }
+
+  /// Fork (Home F): the title's logo over a card that lies open with nobody
+  /// on it, bottom left over a soft shade, so the scene reads as that film.
+  List<Widget> _liveLogo(
+    AggregatedItem item,
+    ImageApi imageApi,
+    double open,
+    double imageHeight,
+  ) {
+    final tag = item.logoImageTag;
+    if (tag == null) return const [];
+    final opacity = modernDetailsOpacity(open);
+    if (opacity <= 0) return const [];
+    final url = imageApi.getLogoImageUrl(item.id, maxWidth: 480, tag: tag);
+    return [
+      Positioned.fill(
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: opacity,
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [Color(0xB3000000), Color(0x00000000)],
+                  stops: [0.0, 0.55],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        left: 14,
+        bottom: 12,
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: opacity,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: imageHeight * 0.95,
+                maxHeight: imageHeight * 0.26,
+              ),
+              child: BoundedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.contain,
+                alignment: Alignment.bottomLeft,
+                fadeInDuration: Duration.zero,
+                maxWidth: 480,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  /// Fork (Home F): the small tag on a featured card: new to the library, or
+  /// a high rating.
+  List<Widget> _liveTag(
+    AggregatedItem item,
+    AppLocalizations l10n,
+    double open,
+  ) {
+    final kind = HomeLiveCatalog.tagFor(item, DateTime.now());
+    if (kind == null) return const [];
+    final opacity = modernDetailsOpacity(open);
+    if (opacity <= 0) return const [];
+    if (kind == FeaturedTag.isNew) {
+      return [
+        Positioned(
+          top: 8,
+          left: 8,
+          child: Opacity(
+            opacity: opacity,
+            child: _ArrivalBadge(label: l10n.homeArrivalNew),
+          ),
+        ),
+      ];
+    }
+    final rating = item.communityRating!;
+    final locale = Localizations.localeOf(context).languageCode;
+    final text = rating.toStringAsFixed(1);
+    return [
+      Positioned(
+        top: 8,
+        left: 8,
+        child: Opacity(
+          opacity: opacity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0x99000000),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              child: Text(
+                '★ ${locale == 'pt' ? text.replaceAll('.', ',') : text}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     ];
@@ -3560,7 +3725,7 @@ class _ContentRowsState extends State<_ContentRows>
       } else if (isRowsV2) {
         final imageHeight = modernImageHeight(
           posterSize,
-          platformScale,
+          platformScale * _liveRowScale(row),
         ).clamp(220.0 * desktopScale, double.infinity);
         final budget = _v2MetadataBudgetFor(row, prefs);
         childHeight =
@@ -3606,7 +3771,10 @@ class _ContentRowsState extends State<_ContentRows>
       var maxCardHeight = 0.0;
       var maxImageHeight = 0.0;
       if (isRowsV2) {
-        final imageHeight = modernImageHeight(posterSize, platformScale);
+        final imageHeight = modernImageHeight(
+          posterSize,
+          platformScale * _liveRowScale(row),
+        );
         maxImageHeight = imageHeight;
         final budget = _v2MetadataBudgetFor(row, prefs);
         maxCardHeight = imageHeight + (budget * metadataScale);
@@ -4301,6 +4469,7 @@ class _ContentRowsState extends State<_ContentRows>
       _activeFocusedRowIndex = rowIndex;
       final rows = widget.viewModel.rows;
       if (rowIndex >= 0 && rowIndex < rows.length) {
+        _live.onRowFocused(rows[rowIndex].id);
         _lastFocusedRowId = rows[rowIndex].id;
       }
       _scheduleRowPrefetch();
@@ -4462,6 +4631,7 @@ class _ContentRowsState extends State<_ContentRows>
 
   void _onScroll() {
     _lastScrollTime = DateTime.now();
+    _live.noteScroll();
     final offset = _scrollController.offset;
     final anchor = _rowMoveAnchor;
     if (anchor != null) {
@@ -5317,6 +5487,13 @@ class _ContentRowsState extends State<_ContentRows>
     // Fork (Home F): one open card at a time, so the mouse and the keyboard
     // don't each grow one.
     _v2Expansion.singleExpansion = _peekCardsEnabled();
+    if (_liveOn()) {
+      _live.heroIds = {
+        for (final slide in widget.mediaBarViewModel.items) slide.itemId,
+      };
+      if (_live.plan(rows)) _invalidateStaticRowHeightCache();
+      _live.start();
+    }
     // Guard against a stale focused-row index pointing past the end of the
     // (potentially shorter) new row list
     if (_activeFocusedRowIndex != null &&
@@ -6373,7 +6550,10 @@ class _ContentRowsState extends State<_ContentRows>
     final desktopScale = _desktopUiScaleFactor();
     final metadataScale = desktopScale;
     final platformScale = homeRowPlatformScale(desktopScale);
-    final v2ImageHeight = modernImageHeight(posterSize, platformScale);
+    final v2ImageHeight = modernImageHeight(
+      posterSize,
+      platformScale * _liveRowScale(row),
+    );
     final v2MetadataHeightBudget = _v2MetadataBudgetFor(row, prefs);
     final v2PortraitAspect = row.isAudio ? 1.0 : 2 / 3;
     final v2FocusedAspect = row.isAudio ? 1.0 : 16 / 9;
@@ -6491,7 +6671,9 @@ class _ContentRowsState extends State<_ContentRows>
             !row.isAudio &&
             !isModernMyMediaStatic &&
             !PlatformDetection.useMobileUi
-        ? (_rowGlide(rowIndex)..growth = v2FocusedWidth - v2PortraitWidth)
+        ? (_rowGlide(rowIndex)
+            ..growth = v2FocusedWidth - v2PortraitWidth
+            ..baseOpen = _liveOn() ? (i) => _live.baseOpen(row.id, i) : null)
         : null;
 
     final rowItems = _showsSeeAll(row, prefs)
@@ -6519,6 +6701,9 @@ class _ContentRowsState extends State<_ContentRows>
               ? lockedRowHeight - _carouselPanelExtent(desktopScale)
               : lockedRowHeight,
           itemExtent: firstCardWidth,
+          itemExtentOf: glide?.baseOpen != null
+              ? (i) => glide!.baseExtent(i, firstCardWidth)
+              : null,
           itemSpacing: itemSpacing,
           leadingPadding: isRowsV2 ? _kHomeRowLabelInset : 0,
           glide: glide,
@@ -6935,6 +7120,21 @@ class _ContentRowsState extends State<_ContentRows>
                                           child: _ArrivalBadge(
                                             label: l10n.homeArrivalNew,
                                           ),
+                                        )
+                                      else if (glide != null &&
+                                          canUseExpandedV2Card &&
+                                          _liveOn() &&
+                                          _live.featuredIndex(row.id) == idx)
+                                        ..._liveTag(item, l10n, v2Open),
+                                      if (glide != null &&
+                                          canUseExpandedV2Card &&
+                                          _liveOn() &&
+                                          _live.baseOpen(row.id, idx) > 0)
+                                        ..._liveLogo(
+                                          item,
+                                          imageApi,
+                                          v2Open,
+                                          v2ImageHeight,
                                         ),
                                     ]),
                         imageUnderlays: [
@@ -6946,6 +7146,9 @@ class _ContentRowsState extends State<_ContentRows>
                                 : 0,
                             showPreviewVideo: showPreviewVideo,
                             isCarousel: isCarousel,
+                            highlighted: v2Highlighted,
+                            rowId: row.id,
+                            index: idx,
                           ),
                           if (glide != null &&
                               canUseExpandedV2Card &&
@@ -7123,7 +7326,10 @@ class _ContentRowsState extends State<_ContentRows>
                           card: previewWrappedCard,
                           prefs: prefs,
                           open: glide != null ? v2Open : null,
-                          details: !isCarousel && !_peekCardsEnabled() && v2Open >= modernDetailsStart
+                          details:
+                              !isCarousel &&
+                                  !_peekCardsEnabled() &&
+                                  v2Open >= modernDetailsStart
                               ? ModernHoverBuilder(
                                   expansion: _v2Expansion,
                                   cardKey: previewKey,
@@ -7166,14 +7372,26 @@ class _ContentRowsState extends State<_ContentRows>
             }
 
             if (glide != null) {
-              return ModernGlideBuilder(
+              final live = _liveOn();
+              final card = ModernGlideBuilder(
                 glide: glide,
                 expansion: _v2Expansion,
                 cardKey: previewKey,
                 index: idx,
                 prefs: prefs,
+                baseListenable: live ? _live : null,
+                baseOf: live ? () => _live.baseOpen(row.id, idx) : null,
                 builder: (ctx, open, hovered) =>
                     buildCard(ctx, open, isFocused || hovered),
+              );
+              if (!live || !_live.rowTakesPart(row)) return card;
+              return LiveCatalogProbe(
+                live: _live,
+                cardKey: previewKey,
+                rowId: row.id,
+                index: idx,
+                item: item,
+                child: card,
               );
             }
             return SelectorBuilder<bool>(

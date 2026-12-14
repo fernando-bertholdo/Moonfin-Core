@@ -150,6 +150,7 @@ void main() {
     'homeImageUseSeriesImage',
     'homeArrivalBadges',
     'homePeekCards',
+    'homeLiveCatalog',
     'homeRowInfoOverlay',
     'homeRowsImageType',
     'homeRowsImageTypeOverride',
