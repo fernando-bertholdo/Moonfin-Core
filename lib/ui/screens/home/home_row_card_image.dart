@@ -234,7 +234,12 @@ ImageType homeRowImageTypeForRow(
   if (row.isAudio) {
     return ImageType.poster;
   }
-  if (isSeerrFilterRow(row) || isHomeFContinueRow(row, prefs)) {
+  if (isSeerrFilterRow(row)) {
+    return ImageType.thumb;
+  }
+  // Fork (Home F): lying down is the point of these rows there, so only a
+  // value being tried in settings changes it.
+  if (perRow == null && isHomeFContinueRow(row, prefs)) {
     return ImageType.thumb;
   }
   if (row.rowType == HomeRowType.latestMedia && _isLatestMusicRow(row)) {

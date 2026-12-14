@@ -361,6 +361,14 @@ class _HomeScreenCategoryScreenState extends State<_HomeScreenCategoryScreen> {
                   icon: Icons.open_in_full,
                   onChanged: _pushPersonalizationSync,
                 ),
+              if (!isMobileUi)
+                SwitchPreferenceTile(
+                  preference: UserPreferences.homeLiveCatalog,
+                  title: l10n.homeLiveCatalog,
+                  subtitle: l10n.homeLiveCatalogDescription,
+                  icon: Icons.auto_awesome,
+                  onChanged: _pushPersonalizationSync,
+                ),
               SwitchPreferenceTile(
                 preference: UserPreferences.homeArrivalBadges,
                 title: l10n.homeArrivalBadges,

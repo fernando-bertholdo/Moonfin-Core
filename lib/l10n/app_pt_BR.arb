@@ -14955,6 +14955,8 @@
   "searchAnimeFilter": "Anime",
   "homePeekCards": "Prévia nos cards",
   "homePeekCardsDescription": "Ao parar num card, ele mostra fotos de cena do título, e Enter ou um clique abre os detalhes embaixo da fileira",
+  "homeLiveCatalog": "Catálogo vivo",
+  "homeLiveCatalogDescription": "Com a prévia nos cards, alguns títulos aparecem largos com suas cenas, de vez em quando um pôster vira uma cena, os lançamentos ganham uma fileira maior e o título em foco tinge o fundo",
   "homePeekFullPage": "Página completa",
   "homePeekBackToRow": "voltar para a fileira",
   "homePeekNextRow": "próxima fileira",
