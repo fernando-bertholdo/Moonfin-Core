@@ -534,7 +534,7 @@ class _MediaBarState extends State<MediaBar>
     super.didUpdateWidget(oldWidget);
     if (widget.externallyPaused != oldWidget.externallyPaused) {
       if (widget.externallyPaused) {
-        _autoAdvanceTimer?.cancel();
+        _holdAutoAdvance();
         _cancelTrailerPreview();
       } else {
         _startAutoAdvance();
@@ -565,7 +565,7 @@ class _MediaBarState extends State<MediaBar>
 
     if (isBackground) {
       _cancelTrailerPreview();
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
     } else if (state == AppLifecycleState.resumed) {
       _startAutoAdvance();
       // Backgrounding cancelled the trailer, so bring it back rather than
@@ -785,7 +785,7 @@ class _MediaBarState extends State<MediaBar>
 
     _isHomeRouteActive = isHome;
     if (!_isHomeRouteActive) {
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
       _cancelTrailerPreview();
       return;
     }
@@ -801,33 +801,68 @@ class _MediaBarState extends State<MediaBar>
     }
   }
 
+  /// Fork (Home F): time the current slide had already run before the bar
+  /// was last held, and which slide that was. A hold (mouse on the buttons,
+  /// a trailer, a row preview, the window in the background) used to cancel
+  /// the turn and the next start began it again from zero, so the dot kept
+  /// snapping back and a slide only moved on after a full uninterrupted turn.
+  /// Now a held slide carries on from where it stopped.
+  int _cycleCarriedMs = 0;
+  int? _cycleIndex;
+
+  /// Banks the time the current slide has run and stops its timer.
+  void _holdAutoAdvance() {
+    final started = _cycleStartedAt;
+    if (started != null &&
+        _autoAdvanceTimer?.isActive == true &&
+        _cycleIndex == _currentIndex) {
+      _cycleCarriedMs += DateTime.now().difference(started).inMilliseconds;
+    }
+    _cycleStartedAt = null;
+    _autoAdvanceTimer?.cancel();
+  }
+
   void _startAutoAdvance() {
     _autoAdvanceTimer?.cancel();
     _cycleStartedAt = null;
+    if (_cycleIndex != _currentIndex) {
+      _cycleIndex = _currentIndex;
+      _cycleCarriedMs = 0;
+    }
     if (!widget.prefs.get(UserPreferences.mediaBarAutoAdvance)) return;
     if (widget.externallyPaused) return;
     if (_isTrailerPlaying) return;
     if (!_isHomeRouteActive) return;
+    if (_isPaused) return;
     final intervalMs = widget.prefs.get(UserPreferences.mediaBarIntervalMs);
+    if (intervalMs <= 0) return;
+    if (_cycleCarriedMs >= intervalMs) _cycleCarriedMs = intervalMs - 1;
     _cycleStartedAt = DateTime.now();
-    _autoAdvanceTimer = Timer.periodic(Duration(milliseconds: intervalMs), (_) {
-      if (_isPaused ||
-          _isTrailerPlaying ||
-          !mounted ||
-          widget.externallyPaused ||
-          !_isHomeRouteActive) {
-        return;
-      }
-      final items = widget.viewModel.items;
-      if (items.isEmpty) return;
-      if (_trailerStillPreparing(items)) return;
-      if (_isBookshelfMode() && _currentIndex >= items.length - 1) {
-        _autoAdvanceTimer?.cancel();
-        return;
-      }
-      final nextIndex = (_currentIndex + 1) % items.length;
-      _goToPage(nextIndex);
-    });
+    _autoAdvanceTimer = Timer(
+      Duration(milliseconds: intervalMs - _cycleCarriedMs),
+      _onAutoAdvanceDue,
+    );
+  }
+
+  void _onAutoAdvanceDue() {
+    if (_isPaused ||
+        _isTrailerPlaying ||
+        !mounted ||
+        widget.externallyPaused ||
+        !_isHomeRouteActive) {
+      return;
+    }
+    final items = widget.viewModel.items;
+    if (items.isEmpty || _trailerStillPreparing(items)) {
+      // Nothing to move to yet: run the slide again from the start.
+      _cycleCarriedMs = 0;
+      _startAutoAdvance();
+      return;
+    }
+    if (_isBookshelfMode() && _currentIndex >= items.length - 1) return;
+    final nextIndex = (_currentIndex + 1) % items.length;
+    if (nextIndex == _currentIndex) return;
+    _goToPage(nextIndex);
   }
 
   /// Fork (Home F): how far the current slide is through its turn, from 0 to
@@ -842,7 +877,8 @@ class _MediaBarState extends State<MediaBar>
     }
     final intervalMs = widget.prefs.get(UserPreferences.mediaBarIntervalMs);
     if (intervalMs <= 0) return null;
-    final elapsed = DateTime.now().difference(started).inMilliseconds;
+    final elapsed =
+        _cycleCarriedMs + DateTime.now().difference(started).inMilliseconds;
     return (elapsed / intervalMs).clamp(0.0, 1.0);
   }
 
@@ -952,7 +988,7 @@ class _MediaBarState extends State<MediaBar>
     if (_isPaused == paused) return;
     _isPaused = paused;
     if (paused) {
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
     } else {
       _startAutoAdvance();
     }
@@ -1350,7 +1386,7 @@ class _MediaBarState extends State<MediaBar>
 
     if (_pendingYouTubeVideoId != null) {
       _isTrailerPlaying = true;
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
       setState(() {
         _activeYouTubeVideoId = _pendingYouTubeVideoId;
         // Native keeps the WebView booted between trailers; web recreates
@@ -1380,13 +1416,13 @@ class _MediaBarState extends State<MediaBar>
 
     if (_activeYouTubeVideoId != null) {
       _isTrailerPlaying = true;
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
       return;
     }
 
     if (_pendingWebTrailerUrl != null) {
       _isTrailerPlaying = true;
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
       setState(() {
         _activeWebTrailerUrl = _pendingWebTrailerUrl;
         _trailerVideoOpacity = 1.0;
@@ -1397,7 +1433,7 @@ class _MediaBarState extends State<MediaBar>
 
     if (_activeWebTrailerUrl != null) {
       _isTrailerPlaying = true;
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
       return;
     }
 
@@ -1418,7 +1454,7 @@ class _MediaBarState extends State<MediaBar>
       }
 
       _isTrailerPlaying = true;
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
       final ready = await _waitForMedia3TrailerReady(resolveId);
       if (resolveId != _trailerResolveId || !_trailerShouldBeActive()) {
         _cancelTrailerPreview();
@@ -1456,7 +1492,7 @@ class _MediaBarState extends State<MediaBar>
         return;
       }
       _isTrailerPlaying = true;
-      _autoAdvanceTimer?.cancel();
+      _holdAutoAdvance();
       if (_trailerVideoOpacity != 1) {
         setState(() => _trailerVideoOpacity = 1);
       }
@@ -1482,7 +1518,7 @@ class _MediaBarState extends State<MediaBar>
     }
 
     _isTrailerPlaying = true;
-    _autoAdvanceTimer?.cancel();
+    _holdAutoAdvance();
     final ready = await _waitForMediaKitTrailerReady(player, resolveId);
     if (resolveId != _trailerResolveId || !_trailerShouldBeActive()) {
       _cancelTrailerPreview();
@@ -2301,9 +2337,11 @@ class _MediaBarState extends State<MediaBar>
             _trailerController != null) &&
         _trailerVideoOpacity > 0;
 
+    // Fork (Mac consumption/dots): the F hero fills most of the screen, so
+    // pausing whenever the mouse rested anywhere on it held the slide (and
+    // its dot) still nearly all the time. Only the words and buttons hold it,
+    // so a slide never changes under a click.
     return MouseRegion(
-      onEnter: (_) => _setPaused(true),
-      onExit: (_) => _setPaused(false),
       child: Focus(
         focusNode: widget.focusNode,
         skipTraversal: true,
@@ -2365,35 +2403,39 @@ class _MediaBarState extends State<MediaBar>
                     // hero's last line on the first row's title. 80 leaves
                     // 40 between the buttons and that title.
                     bottom: widget.rowPeek + 80,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 300),
-                      child: FHeroInfo(
-                        key: ValueKey('f_${currentItem.itemId}'),
-                        item: currentItem,
-                        arrived:
-                            currentItem.tmdbId != null &&
-                            arrived.contains(currentItem.tmdbId),
-                        focused: widget.focusNode?.hasFocus ?? false,
-                        dots: items.length,
-                        activeDot: _currentIndex,
-                        progress: _slideProgress,
-                        onDot: _goToPage,
-                        title: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: 620,
-                            maxHeight: 150,
-                          ),
-                          child: SizedBox(
-                            width: 620,
-                            height: currentItem.logoUrl != null ? 150 : 96,
-                            child: _buildLogoWithShadow(
-                              currentItem.logoUrl,
-                              currentItem.title,
+                    child: MouseRegion(
+                      onEnter: (_) => _setPaused(true),
+                      onExit: (_) => _setPaused(false),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        child: FHeroInfo(
+                          key: ValueKey('f_${currentItem.itemId}'),
+                          item: currentItem,
+                          arrived:
+                              currentItem.tmdbId != null &&
+                              arrived.contains(currentItem.tmdbId),
+                          focused: widget.focusNode?.hasFocus ?? false,
+                          dots: items.length,
+                          activeDot: _currentIndex,
+                          progress: _slideProgress,
+                          onDot: _goToPage,
+                          title: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: 620,
+                              maxHeight: 150,
+                            ),
+                            child: SizedBox(
+                              width: 620,
+                              height: currentItem.logoUrl != null ? 150 : 96,
+                              child: _buildLogoWithShadow(
+                                currentItem.logoUrl,
+                                currentItem.title,
+                              ),
                             ),
                           ),
+                          onPlay: () => _navigateToItemAndPlay(context, items),
+                          onMoreInfo: () => _navigateToItem(context, items),
                         ),
-                        onPlay: () => _navigateToItemAndPlay(context, items),
-                        onMoreInfo: () => _navigateToItem(context, items),
                       ),
                     ),
                   ),
