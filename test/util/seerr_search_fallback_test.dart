@@ -126,6 +126,18 @@ void main() {
       );
       expect(found.map((t) => t.id), [1]);
     });
+    test('other titles TMDB found for a slip do not stop the retry', () async {
+      Future<List<_Title>> noisy(String q) async => q == 'um contratenpo'
+          ? [(id: 9, title: 'Tenpo Ichiban', original: null)]
+          : _fakeSearch(q);
+      final found = await searchTolerant(
+        'um contratenpo',
+        noisy,
+        _titles,
+        keyOf: (t) => t.id,
+      );
+      expect(found.map((t) => t.id), [411088, 3, 9]);
+    });
     test('nothing close stays empty', () async {
       expect(
         await searchTolerant('xyzzy plugh', _fakeSearch, _titles),

@@ -510,6 +510,7 @@ class SearchViewModel extends ChangeNotifier {
           item.originalTitle,
           item.originalName,
         ],
+        keyOf: (item) => '${item.mediaType}:${item.id}',
       );
     } catch (_) {
       return const [];

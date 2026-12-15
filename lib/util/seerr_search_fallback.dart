@@ -103,15 +103,18 @@ List<String> fallbackQueries(String text) {
   return out;
 }
 
-/// Runs [search], and only when it finds nothing, the looser queries one at a
-/// time, keeping the results whose [titlesOf] still match [text].
+/// Runs [search], and when nothing it found looks like what was typed (empty,
+/// or only other titles TMDB matched some other way, as for "um contratenpo"),
+/// the looser queries one at a time. The close titles they find go first, ahead
+/// of whatever the first answer had ([keyOf] keeps them from repeating).
 Future<List<T>> searchTolerant<T>(
   String text,
   Future<List<T>> Function(String query) search,
-  Iterable<String?> Function(T item) titlesOf,
-) async {
+  Iterable<String?> Function(T item) titlesOf, {
+  Object Function(T item)? keyOf,
+}) async {
   final first = await search(text);
-  if (first.isNotEmpty) return first;
+  if (first.any((item) => titlesLookLike(titlesOf(item), text))) return first;
   for (final query in fallbackQueries(text)) {
     List<T> found;
     try {
@@ -122,7 +125,11 @@ Future<List<T>> searchTolerant<T>(
     final close = found
         .where((item) => titlesLookLike(titlesOf(item), text))
         .toList();
-    if (close.isNotEmpty) return close;
+    if (close.isNotEmpty) {
+      final key = keyOf ?? (T item) => item as Object;
+      final seen = close.map(key).toSet();
+      return [...close, ...first.where((item) => !seen.contains(key(item)))];
+    }
   }
   return first;
 }
