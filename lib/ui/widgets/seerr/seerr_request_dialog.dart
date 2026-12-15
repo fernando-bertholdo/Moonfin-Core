@@ -108,7 +108,11 @@ class _SeerrRequestDialogState extends State<SeerrRequestDialog> {
   /// Fork only: with the homelab choosing versions, Seerr's server, profile
   /// and folder are left to its defaults and kept out of sight. Other
   /// Radarr servers there (such as the calendar's) are not for requests.
-  bool get _showAdvanced => widget.vm.canRequestAdvanced && !_devices.enabled;
+  ///
+  /// Fernando wants them gone in every case, also when the versions API
+  /// can't be reached (AWS VPN on), as on the TVs: the request never sends a
+  /// server, profile or folder, so Seerr always uses its default server.
+  bool get _showAdvanced => false;
 
   /// Whether the sheet is on its first step, picking which of Sonarr's series
   /// this is. Only a series TMDB has no TVDB id for starts there.
