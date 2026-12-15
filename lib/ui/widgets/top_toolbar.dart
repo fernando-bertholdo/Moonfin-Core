@@ -1493,6 +1493,7 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
                   baseColor: nextNavColor(),
                   focusNode: _homeFocus,
                   onPressed: () {
+                    homeScrollTopBus.request();
                     if (_isActive(Destinations.home)) {
                       homeRefreshBus.request(newMediaBar: true);
                       return;

@@ -51,3 +51,25 @@ class HomeRefreshBus extends ValueNotifier<int> {
     return true;
   }
 }
+
+/// Fork (Home F): a press on Home brings Home back to its top, whether Home is
+/// on screen (it listens) or comes back from another screen (it finds the
+/// request pending when it starts or next hears from this).
+final homeScrollTopBus = HomeScrollTopBus();
+
+class HomeScrollTopBus extends ValueNotifier<int> {
+  HomeScrollTopBus() : super(0);
+
+  bool _pending = false;
+
+  void request() {
+    _pending = true;
+    value = value + 1;
+  }
+
+  bool consume() {
+    if (!_pending) return false;
+    _pending = false;
+    return true;
+  }
+}

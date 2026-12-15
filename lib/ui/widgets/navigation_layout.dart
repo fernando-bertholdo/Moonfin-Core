@@ -145,6 +145,11 @@ class _NavigationLayoutState extends State<NavigationLayout>
   final _contentFocusNode = FocusNode(debugLabel: 'NavigationContent');
   final _contentKey = GlobalKey(debugLabel: 'navigationLayoutContent');
   final ValueNotifier<double> _toolbarScrollOffset = ValueNotifier<double>(0.0);
+
+  /// Fork (Home F): on desktop the pinned toolbar floats over the content, so
+  /// once the page scrolls a dark band fades in behind it and the titles that
+  /// pass under the buttons, the avatar and the clock stop showing through.
+  final ValueNotifier<bool> _contentScrolled = ValueNotifier<bool>(false);
   late NavbarPosition _position;
   late BottomNavbarStyle _bottomStyle;
   bool _keyboardVisible = false;
@@ -254,6 +259,7 @@ class _NavigationLayoutState extends State<NavigationLayout>
     _queueSub?.cancel();
     _contentFocusNode.dispose();
     _toolbarScrollOffset.dispose();
+    _contentScrolled.dispose();
     super.dispose();
   }
 
@@ -414,6 +420,9 @@ class _NavigationLayoutState extends State<NavigationLayout>
       ),
     );
     final maxTranslate = TopToolbar.heightFor(context);
+    final scrimOnScroll = !translateWithScroll &&
+        !PlatformDetection.isTV &&
+        !PlatformDetection.useMobileUi;
     final body = translateWithScroll
         ? NotificationListener<ScrollNotification>(
             onNotification: (n) {
@@ -421,6 +430,20 @@ class _NavigationLayoutState extends State<NavigationLayout>
               final px = n.metrics.pixels.clamp(0.0, double.infinity);
               if ((px - _toolbarScrollOffset.value).abs() > 0.5) {
                 _toolbarScrollOffset.value = px;
+              }
+              return false;
+            },
+            child: content,
+          )
+        : scrimOnScroll
+        ? NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n.metrics.axis != Axis.vertical || n.depth != 0) {
+                return false;
+              }
+              final scrolled = n.metrics.pixels > 8;
+              if (scrolled != _contentScrolled.value) {
+                _contentScrolled.value = scrolled;
               }
               return false;
             },
@@ -467,13 +490,52 @@ class _NavigationLayoutState extends State<NavigationLayout>
                   ),
                   child: toolbar,
                 )
-              else
+              else ...[
+                if (scrimOnScroll)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: maxTranslate + 48,
+                    child: IgnorePointer(
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _contentScrolled,
+                        builder: (_, scrolled, child) => AnimatedOpacity(
+                          opacity: scrolled && widget.showNavigationChrome
+                              ? 1.0
+                              : 0.0,
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOut,
+                          child: child,
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: const [
+                                Color(0xF20B0C10),
+                                Color(0xE60B0C10),
+                                Color(0x000B0C10),
+                              ],
+                              stops: [
+                                0.0,
+                                maxTranslate / (maxTranslate + 48),
+                                1.0,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   left: 0,
                   right: 0,
                   top: 0,
                   child: toolbar,
                 ),
+              ],
               if (widget.showBackButton &&
                   !PlatformDetection.isTV &&
                   !widget.showNavigationChrome)

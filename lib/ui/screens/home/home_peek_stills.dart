@@ -110,6 +110,8 @@ class PeekStillsLayer extends StatefulWidget {
     this.maxDecodeWidth = 960,
     this.firstDelay = kPeekStillFirstDelay,
     this.every = kPeekStillEvery,
+    this.cycle = true,
+    this.overStill,
   });
 
   final MediaServerClient client;
@@ -121,6 +123,14 @@ class PeekStillsLayer extends StatefulWidget {
   /// poster) passes its scenes more slowly than a focused one.
   final Duration firstDelay;
   final Duration every;
+
+  /// Fork (Home F): false holds the first still, without the push-in, for a
+  /// card that lies open in a row but isn't one of the few that move.
+  final bool cycle;
+
+  /// Fork (Home F): drawn over the still only once a still is on screen, so
+  /// a title's logo never lands on art that may already carry its name.
+  final Widget? overStill;
 
   @override
   State<PeekStillsLayer> createState() => _PeekStillsLayerState();
@@ -171,7 +181,7 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
     if (!mounted || generation != _generation) return;
     setState(() => _index = next);
     widget.onStill?.call(url);
-    if (_stills.length > 1) {
+    if (widget.cycle && _stills.length > 1) {
       _timer = Timer(widget.every, () => _advance(generation));
     }
   }
@@ -183,6 +193,13 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
     super.dispose();
   }
 
+  Widget _image(String url) => BoundedNetworkImage(
+    imageUrl: url,
+    fit: BoxFit.cover,
+    fadeInDuration: Duration.zero,
+    maxWidth: widget.maxDecodeWidth,
+  );
+
   @override
   Widget build(BuildContext context) {
     final url = _index >= 0 ? _stills[_index] : null;
@@ -191,15 +208,19 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
         duration: _kPeekStillFade,
         child: url == null
             ? const SizedBox.expand(key: ValueKey('no-still'))
-            : _PushIn(
+            : Stack(
                 key: ValueKey(url),
-                duration: widget.every + _kPeekStillFade * 2,
-                child: BoundedNetworkImage(
-                  imageUrl: url,
-                  fit: BoxFit.cover,
-                  fadeInDuration: Duration.zero,
-                  maxWidth: widget.maxDecodeWidth,
-                ),
+                fit: StackFit.expand,
+                children: [
+                  if (widget.cycle)
+                    _PushIn(
+                      duration: widget.every + _kPeekStillFade * 2,
+                      child: _image(url),
+                    )
+                  else
+                    _image(url),
+                  ?widget.overStill,
+                ],
               ),
       ),
     );
@@ -208,7 +229,7 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
 
 /// A slow zoom from 1.0 to 1.06 across a still's time on screen.
 class _PushIn extends StatefulWidget {
-  const _PushIn({super.key, required this.child, required this.duration});
+  const _PushIn({required this.child, required this.duration});
   final Widget child;
   final Duration duration;
 

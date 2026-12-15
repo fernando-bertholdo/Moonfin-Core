@@ -3081,7 +3081,7 @@ class HomeViewModel extends ChangeNotifier {
         final page = await _loadSeerrPage(repo, type, page: 1, limit: limit);
         if (page != null) {
           rawItems = type == SeerrRowType.yourWatchlist
-              ? await _enrichSeerrItems(repo, page.results)
+              ? await _enrichSeerrItems(repo, page.results, watchlist: true)
               : page.results;
           hasMorePages = page.totalPages > 1;
         }
@@ -3149,7 +3149,7 @@ class HomeViewModel extends ChangeNotifier {
       );
       if (page != null) {
         rawItems = type == SeerrRowType.yourWatchlist
-            ? await _enrichSeerrItems(repo, page.results)
+            ? await _enrichSeerrItems(repo, page.results, watchlist: true)
             : page.results;
         exhausted = nextPage >= page.totalPages;
       }
@@ -3215,13 +3215,17 @@ class HomeViewModel extends ChangeNotifier {
     return null;
   }
 
+  /// [watchlist] titles take their name from the detail, as the Minha lista
+  /// screen does: the watchlist's own names are whatever the import wrote
+  /// (our Letterboxd sync stores the English title with the year).
   Future<List<SeerrDiscoverItem>> _enrichSeerrItems(
     SeerrRepository repo,
-    List<SeerrDiscoverItem> items,
-  ) async => (await mapBounded(
+    List<SeerrDiscoverItem> items, {
+    bool watchlist = false,
+  }) async => (await mapBounded(
     items,
     _seerrEnrichConcurrency,
-    (item) => _enrichSeerrItem(repo, item),
+    (item) => _enrichSeerrItem(repo, item, detailTitle: watchlist),
   )).whereType<SeerrDiscoverItem>().toList();
 
   List<SeerrDiscoverItem> _seerrItemsFromRequests(List<SeerrRequest> requests) {
@@ -3281,7 +3285,9 @@ class HomeViewModel extends ChangeNotifier {
             id: item.id.toString(),
             serverId: 'seerr',
             rawData: {
-              'Name': item.displayTitle,
+              'Name': type == SeerrRowType.yourWatchlist
+                  ? cleanWatchlistTitle(item.displayTitle)
+                  : item.displayTitle,
               'Type': item.mediaType == 'tv' ? 'Series' : 'Movie',
               'Overview': item.overview ?? '',
               'PosterPath': item.posterPath ?? '',
@@ -3461,9 +3467,11 @@ class HomeViewModel extends ChangeNotifier {
 
   Future<SeerrDiscoverItem> _enrichSeerrItem(
     SeerrRepository repo,
-    SeerrDiscoverItem item,
-  ) async {
-    if (item.backdropPath != null &&
+    SeerrDiscoverItem item, {
+    bool detailTitle = false,
+  }) async {
+    if (!detailTitle &&
+        item.backdropPath != null &&
         item.voteAverage != null &&
         (item.releaseDate != null || item.firstAirDate != null)) {
       return item;
@@ -3476,8 +3484,12 @@ class HomeViewModel extends ChangeNotifier {
         return SeerrDiscoverItem(
           id: item.id,
           mediaType: item.mediaType,
-          title: item.title ?? details.title,
-          name: item.name ?? details.name,
+          title: detailTitle
+              ? (_nonEmpty(details.displayTitle) ?? item.title)
+              : item.title ?? details.title,
+          name: detailTitle
+              ? (_nonEmpty(details.displayTitle) ?? item.name)
+              : item.name ?? details.name,
           originalTitle: item.originalTitle,
           originalName: item.originalName,
           posterPath: details.posterPath ?? item.posterPath,
@@ -3501,7 +3513,9 @@ class HomeViewModel extends ChangeNotifier {
       return SeerrDiscoverItem(
         id: item.id,
         mediaType: item.mediaType,
-        title: item.title ?? details.title,
+        title: detailTitle
+            ? (_nonEmpty(details.title) ?? item.title)
+            : item.title ?? details.title,
         name: item.name,
         originalTitle: item.originalTitle,
         originalName: item.originalName,
@@ -3524,6 +3538,25 @@ class HomeViewModel extends ChangeNotifier {
     } catch (_) {
       return item;
     }
+  }
+
+  static String? _nonEmpty(String? value) =>
+      value == null || value.trim().isEmpty ? null : value;
+
+  /// Fork: a watchlist title as the screen shows it. Our Letterboxd sync
+  /// stores HTML-escaped names with the year in brackets ("Harakiri (1962)"),
+  /// which a detail lookup that failed leaves in place.
+  @visibleForTesting
+  static String cleanWatchlistTitle(String value) {
+    final unescaped = value
+        .replaceAll('&#039;', "'")
+        .replaceAll('&#39;', "'")
+        .replaceAll('&quot;', '"')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&amp;', '&');
+    final stripped = unescaped.replaceFirst(RegExp(r'\s*\((19|20)\d\d\)\s*$'), '');
+    return stripped.isEmpty ? unescaped : stripped;
   }
 
   /// [items] in the order an external row's sort settings ask for. Ties go to

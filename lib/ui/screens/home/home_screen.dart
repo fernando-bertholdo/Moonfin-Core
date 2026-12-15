@@ -1393,12 +1393,45 @@ class _ContentRowsState extends State<_ContentRows>
     }
   }
 
+  /// Fork (Home F): Home pressed again brings the rows back to the top. Home
+  /// built off screen (another route on top) waits for its next start.
+  void _onScrollTopRequested() {
+    if (!mounted || !_scrollController.hasClients) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    homeScrollTopBus.consume();
+    _closePeekDrawer(PeekDrawerExit.dismissed);
+    // A card still holding keyboard focus would pull the rows back down on
+    // the next arrow, so the focus goes up to the featured slideshow too.
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus != null &&
+        focus.context != null &&
+        focus.context!.findAncestorStateOfType<_ContentRowsState>() == this &&
+        _mediaBarFocusNode.context != null &&
+        _mediaBarFocusNode.canRequestFocus) {
+      _mediaBarFocusNode.requestFocus();
+    }
+    if (_scrollController.offset <= 0.5) return;
+    _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 420),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleGlobalHardwareKey);
     _scrollController.addListener(_onScroll);
     _scrollController.addListener(_closePeekDrawerOnScroll);
+    homeScrollTopBus.addListener(_onScrollTopRequested);
+    if (homeScrollTopBus.consume()) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     if (PlatformDetection.isDesktop) {
       windowManager.addListener(this);
@@ -1584,6 +1617,7 @@ class _ContentRowsState extends State<_ContentRows>
 
   @override
   void dispose() {
+    homeScrollTopBus.removeListener(_onScrollTopRequested);
     _focusedGame.dispose();
     _screensaver.setHomePreviewActive(false);
     HardwareKeyboard.instance.removeHandler(_handleGlobalHardwareKey);
@@ -2743,19 +2777,21 @@ class _ContentRowsState extends State<_ContentRows>
     bool highlighted = true,
     String? rowId,
     int? index,
+    Widget? overStill,
   }) {
     if (open < 0.999 || showPreviewVideo || isCarousel) return const [];
     if (!_peekCardsEnabled()) return const [];
-    // Fork (Home F): a card open with nobody on it only passes its scenes
-    // when the live catalog says so, and more slowly.
+    // Fork (Home F): a card the live catalog lays open with nobody on it
+    // shows a textless still (the card's own landscape art often has the
+    // name printed on it); only the few it picks pass their scenes, slowly.
     final idle = !highlighted;
-    if (idle &&
-        (!_liveOn() ||
-            rowId == null ||
-            index == null ||
-            !_live.cyclesScenes(rowId, index))) {
-      return const [];
-    }
+    final liveCard =
+        _liveOn() &&
+        rowId != null &&
+        index != null &&
+        _live.baseOpen(rowId, index) > 0;
+    if (idle && !liveCard) return const [];
+    final cycle = !idle || _live.cyclesScenes(rowId!, index!);
     final targetId = peekStillsTargetId(item);
     if (targetId == null) return const [];
     final client = _clientForItem(item);
@@ -2766,10 +2802,10 @@ class _ContentRowsState extends State<_ContentRows>
           key: ValueKey('peek-stills-$previewKey'),
           client: client,
           itemId: targetId,
-          firstDelay: idle
-              ? const Duration(milliseconds: 500)
-              : kPeekStillFirstDelay,
+          firstDelay: idle ? Duration.zero : kPeekStillFirstDelay,
           every: idle ? const Duration(seconds: 7) : kPeekStillEvery,
+          cycle: cycle,
+          overStill: liveCard ? overStill : null,
           onStill: (url) {
             if (url == null) {
               _peekStillByKey.remove(previewKey);
@@ -2782,43 +2818,32 @@ class _ContentRowsState extends State<_ContentRows>
     ];
   }
 
-  /// Fork (Home F): the title's logo over a card that lies open with nobody
-  /// on it, bottom left over a soft shade, so the scene reads as that film.
-  List<Widget> _liveLogo(
-    AggregatedItem item,
-    ImageApi imageApi,
-    double open,
-    double imageHeight,
-  ) {
+  /// Fork (Home F): the title's logo over the textless still of a card the
+  /// live catalog lays open, bottom left over a soft shade, so the scene reads
+  /// as that film. It rides on the still (see [PeekStillsLayer.overStill]):
+  /// with no textless still the card keeps its own art and no logo, so a name
+  /// is never printed twice.
+  Widget? _liveLogo(AggregatedItem item, ImageApi imageApi, double imageHeight) {
     final tag = item.logoImageTag;
-    if (tag == null) return const [];
-    final opacity = modernDetailsOpacity(open);
-    if (opacity <= 0) return const [];
+    if (tag == null) return null;
     final url = imageApi.getLogoImageUrl(item.id, maxWidth: 480, tag: tag);
-    return [
-      Positioned.fill(
-        child: IgnorePointer(
-          child: Opacity(
-            opacity: opacity,
-            child: const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.bottomCenter,
-                  end: Alignment.topCenter,
-                  colors: [Color(0xB3000000), Color(0x00000000)],
-                  stops: [0.0, 0.55],
-                ),
+    return IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [Color(0xB3000000), Color(0x00000000)],
+                stops: [0.0, 0.55],
               ),
             ),
           ),
-        ),
-      ),
-      Positioned(
-        left: 14,
-        bottom: 12,
-        child: IgnorePointer(
-          child: Opacity(
-            opacity: opacity,
+          Positioned(
+            left: 14,
+            bottom: 12,
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: imageHeight * 0.95,
@@ -2834,9 +2859,9 @@ class _ContentRowsState extends State<_ContentRows>
               ),
             ),
           ),
-        ),
+        ],
       ),
-    ];
+    );
   }
 
   /// Fork (Home F): the small tag on a featured card: new to the library, or
@@ -7126,16 +7151,6 @@ class _ContentRowsState extends State<_ContentRows>
                                           _liveOn() &&
                                           _live.featuredIndex(row.id) == idx)
                                         ..._liveTag(item, l10n, v2Open),
-                                      if (glide != null &&
-                                          canUseExpandedV2Card &&
-                                          _liveOn() &&
-                                          _live.baseOpen(row.id, idx) > 0)
-                                        ..._liveLogo(
-                                          item,
-                                          imageApi,
-                                          v2Open,
-                                          v2ImageHeight,
-                                        ),
                                     ]),
                         imageUnderlays: [
                           ..._peekStillsUnderlay(
@@ -7149,6 +7164,9 @@ class _ContentRowsState extends State<_ContentRows>
                             highlighted: v2Highlighted,
                             rowId: row.id,
                             index: idx,
+                            overStill: _liveOn()
+                                ? _liveLogo(item, imageApi, v2ImageHeight)
+                                : null,
                           ),
                           if (glide != null &&
                               canUseExpandedV2Card &&

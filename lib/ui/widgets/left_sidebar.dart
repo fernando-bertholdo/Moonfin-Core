@@ -809,6 +809,7 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
         icon: Icons.home_rounded,
         current: _isActive(Destinations.home),
         onSelect: () {
+          homeScrollTopBus.request();
           if (_isActive(Destinations.home)) {
             homeRefreshBus.request(newMediaBar: true);
             _exitSidebarToContent();
@@ -1511,6 +1512,7 @@ class _LeftSidebarState extends State<LeftSidebar> with RouteAware {
                   showLabel: _showLabels,
                   onPressed: () {
                     _onNavigate();
+                    homeScrollTopBus.request();
                     if (_isActive(Destinations.home)) {
                       homeRefreshBus.request(newMediaBar: true);
                       _exitSidebarToContent();
