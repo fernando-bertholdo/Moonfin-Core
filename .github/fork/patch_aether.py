@@ -32,6 +32,10 @@ new3 = """        func median(_ key: (FrameUpscaler.StageTimes) -> Double) -> Do
             let sorted = steps.map(key).sorted()"""
 for f in fs:
     s = open(f).read()
+    # A cached checkout is already patched; leave it alone.
+    if s.count(new) == 1 and s.count(new2) == 1 and s.count(new3) == 1:
+        print('already patched', f)
+        continue
     assert s.count(old) == 1 and s.count(old2) == 1 and s.count(old3) == 1, f
     open(f, 'w').write(s.replace(old, new).replace(old2, new2).replace(old3, new3))
     print('patched', f)
