@@ -340,7 +340,7 @@ class HomeLiveCatalog extends ChangeNotifier with WidgetsBindingObserver {
     final ctx = pick.context;
     if (!ctx.mounted) return;
     try {
-      await precacheImage(NetworkImage(stills.first), ctx);
+      await precacheImage(peekStillProvider(stills.first), ctx);
     } catch (_) {
       return;
     }

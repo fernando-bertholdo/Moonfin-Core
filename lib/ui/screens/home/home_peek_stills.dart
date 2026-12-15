@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:server_core/server_core.dart';
 
 import '../../../data/models/aggregated_item.dart';
+import '../../../util/ambient_motion.dart';
+import '../../../util/image_fetch_priority.dart';
 import '../../widgets/bounded_network_image.dart';
+import '../../widgets/image_source.dart';
 
 /// How long a focused card shows its own art before the first still, and how
 /// long each still then stays.
@@ -62,6 +65,22 @@ List<String> pickTextlessStills(List<dynamic> images, {int max = 5}) {
 
 /// Remembers each title's stills for the session, so going back to a card
 /// doesn't ask the server again. Failures cache as empty.
+/// The decode width every peek still is painted and precached at.
+const kPeekStillDecodeWidth = 960;
+
+/// The image a peek still paints from, bounded to [width]. Warm-ups must use
+/// this rather than a bare `NetworkImage`: that decodes the original (often a
+/// 4K backdrop, ~33 MB of pixels) as a separate cache entry the still never
+/// paints, and a few of those crowd every poster out of the image cache.
+ImageProvider peekStillProvider(
+  String url, [
+  int width = kPeekStillDecodeWidth,
+]) => ArtworkDecode.provider(
+  url,
+  width: width,
+  headers: artworkFetchHeaders(url, ImageFetchPriority.normal),
+);
+
 class PeekStillsCache {
   PeekStillsCache._();
   static final instance = PeekStillsCache._();
@@ -107,7 +126,7 @@ class PeekStillsLayer extends StatefulWidget {
     required this.client,
     required this.itemId,
     this.onStill,
-    this.maxDecodeWidth = 960,
+    this.maxDecodeWidth = kPeekStillDecodeWidth,
     this.firstDelay = kPeekStillFirstDelay,
     this.every = kPeekStillEvery,
     this.cycle = true,
@@ -145,7 +164,26 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
   @override
   void initState() {
     super.initState();
+    AmbientMotion.held.addListener(_onHeldChanged);
     _start();
+  }
+
+  /// Fork (Mac consumption): holds the current scene while the window is in
+  /// the background and moves on a full turn after it comes back.
+  void _onHeldChanged() {
+    if (!mounted) return;
+    if (AmbientMotion.held.value) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    if (_timer != null || _stills.isEmpty) return;
+    if (_index >= 0 && !(widget.cycle && _stills.length > 1)) return;
+    final generation = _generation;
+    _timer = Timer(
+      _index < 0 ? widget.firstDelay : widget.every,
+      () => _advance(generation),
+    );
   }
 
   @override
@@ -165,6 +203,7 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
     PeekStillsCache.instance.load(widget.client, widget.itemId).then((stills) {
       if (!mounted || generation != _generation || stills.isEmpty) return;
       _stills = stills;
+      if (AmbientMotion.held.value) return;
       _timer = Timer(widget.firstDelay, () => _advance(generation));
     });
   }
@@ -174,30 +213,37 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
     final next = (_index + 1) % _stills.length;
     final url = _stills[next];
     try {
-      await precacheImage(NetworkImage(url), context);
+      await precacheImage(
+        peekStillProvider(url, widget.maxDecodeWidth),
+        context,
+      );
     } catch (_) {
       // A still that fails to load is skipped; the timer moves on.
     }
     if (!mounted || generation != _generation) return;
     setState(() => _index = next);
     widget.onStill?.call(url);
-    if (widget.cycle && _stills.length > 1) {
+    _timer = null;
+    if (widget.cycle && _stills.length > 1 && !AmbientMotion.held.value) {
       _timer = Timer(widget.every, () => _advance(generation));
     }
   }
 
   @override
   void dispose() {
+    AmbientMotion.held.removeListener(_onHeldChanged);
     _timer?.cancel();
     _generation++;
     super.dispose();
   }
 
+  // Painted at the same fixed decode the precache above warmed, so the warm-up
+  // is the entry that paints rather than a second decode of the same still.
   Widget _image(String url) => BoundedNetworkImage(
     imageUrl: url,
     fit: BoxFit.cover,
     fadeInDuration: Duration.zero,
-    maxWidth: widget.maxDecodeWidth,
+    memCacheWidth: widget.maxDecodeWidth,
   );
 
   @override
@@ -228,6 +274,12 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
 }
 
 /// A slow zoom from 1.0 to 1.06 across a still's time on screen.
+///
+/// The zoom moves a few points a second, so it steps on a 30 fps timer rather
+/// than an animation controller: a controller asks for a frame on every
+/// display refresh (120 a second on a ProMotion Mac) and every one of those
+/// frames redraws the whole Home, while at this speed each 30 fps step is a
+/// fraction of a pixel and looks the same.
 class _PushIn extends StatefulWidget {
   const _PushIn({required this.child, required this.duration});
   final Widget child;
@@ -237,27 +289,60 @@ class _PushIn extends StatefulWidget {
   State<_PushIn> createState() => _PushInState();
 }
 
-class _PushInState extends State<_PushIn> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: widget.duration,
-  )..forward();
+class _PushInState extends State<_PushIn> {
+  static const _step = Duration(milliseconds: 33);
+  static const _end = 1.06;
+
+  final _clock = Stopwatch();
+  final _scale = ValueNotifier<double>(1.0);
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    AmbientMotion.held.addListener(_onHeldChanged);
+    _onHeldChanged();
+  }
+
+  void _onHeldChanged() {
+    if (AmbientMotion.held.value) {
+      _clock.stop();
+      _timer?.cancel();
+      _timer = null;
+    } else if (_timer == null && _scale.value < _end) {
+      _clock.start();
+      _timer = Timer.periodic(_step, (_) => _tick());
+    }
+  }
+
+  void _tick() {
+    final total = widget.duration.inMicroseconds;
+    final t = total <= 0
+        ? 1.0
+        : (_clock.elapsedMicroseconds / total).clamp(0.0, 1.0);
+    _scale.value = 1.0 + (_end - 1.0) * Curves.easeOut.transform(t);
+    if (t >= 1.0) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
 
   @override
   void dispose() {
-    _controller.dispose();
+    AmbientMotion.held.removeListener(_onHeldChanged);
+    _timer?.cancel();
+    _scale.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return ClipRect(
-      child: ScaleTransition(
-        scale: Tween<double>(
-          begin: 1.0,
-          end: 1.06,
-        ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOut)),
+      child: ValueListenableBuilder<double>(
+        valueListenable: _scale,
         child: SizedBox.expand(child: widget.child),
+        builder: (context, scale, child) =>
+            Transform.scale(scale: scale, child: child),
       ),
     );
   }

@@ -66,6 +66,7 @@ import '../../../util/focus/input_mode_tracker.dart';
 import '../../../util/focus/scroll_utils.dart';
 import '../../../util/artwork_request_size.dart';
 import '../../../util/device_performance.dart';
+import '../../../util/ambient_motion.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/server_url.dart';
 import '../../navigation/app_router.dart';
@@ -1009,6 +1010,7 @@ class _ContentRowsState extends State<_ContentRows>
     _chromeAudioActiveNotifier,
     _screensaverVisible,
     _mediaBarFocusNode,
+    AmbientMotion.held,
   ]);
 
   double get _scrollOffset => _scrollOffsetNotifier.value;
@@ -1702,12 +1704,15 @@ class _ContentRowsState extends State<_ContentRows>
   @override
   void onWindowBlur() {
     _windowHasFocus = false;
+    // Fork (Mac consumption): a window behind other windows keeps still.
+    if (PlatformDetection.isDesktop) AmbientMotion.held.value = true;
     _onGlobalFocusChanged();
   }
 
   @override
   void onWindowFocus() {
     _windowHasFocus = true;
+    AmbientMotion.held.value = false;
     _onGlobalFocusChanged();
     _repairFocusAfterWindowReturn();
   }
@@ -5754,7 +5759,8 @@ class _ContentRowsState extends State<_ContentRows>
                                               (!PlatformDetection.isMobile &&
                                                   _isActivelyScrolling) ||
                                               chromeAudioActive ||
-                                              _screensaverVisible.value;
+                                              _screensaverVisible.value ||
+                                              AmbientMotion.held.value;
 
                                           final bar = RepaintBoundary(
                                             child: bannerMode

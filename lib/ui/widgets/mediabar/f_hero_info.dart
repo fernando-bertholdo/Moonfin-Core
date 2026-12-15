@@ -1,5 +1,6 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../../../data/models/media_bar_slide_item.dart';
 import '../../../l10n/app_localizations.dart';
@@ -272,35 +273,70 @@ class FHeroDots extends StatefulWidget {
   State<FHeroDots> createState() => _FHeroDotsState();
 }
 
-class _FHeroDotsState extends State<FHeroDots>
-    with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_onTick);
+class _FHeroDotsState extends State<FHeroDots> {
+  /// How often the active dot's fill moves while the slide runs. The bar is
+  /// 40 points wide and a slide lasts about ten seconds, so each step is under
+  /// a physical pixel at this rate and the fill looks continuous. Driving it
+  /// from a vsync ticker instead asked for a new frame on every refresh (120
+  /// a second on a ProMotion Mac), which kept the whole Home repainting
+  /// forever while it sat still.
+  static const _fillStep = Duration(milliseconds: 80);
+
+  /// While the slide holds still (mouse over the hero, a trailer, the window
+  /// paused) the bar is only checked this often, which schedules no frames.
+  static const _holdCheck = Duration(milliseconds: 500);
+
+  Timer? _timer;
+  bool _stepping = false;
   double _fill = 0;
 
   @override
   void initState() {
     super.initState();
-    if (widget.progress != null) _ticker.start();
+    _sync();
   }
 
   @override
   void didUpdateWidget(FHeroDots old) {
     super.didUpdateWidget(old);
     if (old.active != widget.active) _fill = 0;
-    if (widget.progress != null && !_ticker.isActive) _ticker.start();
-    if (widget.progress == null && _ticker.isActive) _ticker.stop();
+    _sync();
   }
 
-  void _onTick(Duration _) {
+  /// Picks the right pace for the current state: steps while the slide runs,
+  /// a slow check while it holds, nothing when there is no progress at all.
+  ///
+  /// A rebuild in the same state keeps the running timer, so a parent that
+  /// rebuilds often never starves the fill.
+  void _sync() {
+    final progress = widget.progress;
+    if (progress == null) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    final stepping = progress() != null;
+    if (_timer != null && stepping == _stepping) return;
+    _timer?.cancel();
+    _stepping = stepping;
+    _timer = Timer.periodic(stepping ? _fillStep : _holdCheck, _onTick);
+  }
+
+  void _onTick(Timer _) {
+    if (!mounted) return;
     final value = widget.progress?.call();
     // Null means the hero is holding still: the bar keeps what it had.
+    if ((value != null) != _stepping) {
+      _sync();
+      if (value == null) return;
+    }
     if (value == null || (value - _fill).abs() < 0.002) return;
     setState(() => _fill = value);
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _timer?.cancel();
     super.dispose();
   }
 
