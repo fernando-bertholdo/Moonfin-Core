@@ -11,6 +11,7 @@ import '../../l10n/current_app_localizations.dart';
 import '../../preference/user_preferences.dart';
 import '../../util/accent_folding.dart';
 import '../../util/search_ranking.dart';
+import '../../util/seerr_search_fallback.dart';
 import '../models/aggregated_item.dart';
 import '../repositories/multi_server_repository.dart';
 import '../repositories/search_repository.dart';
@@ -495,8 +496,21 @@ class SearchViewModel extends ChangeNotifier {
       await repo.ensureInitialized();
       if (!repo.isAvailable) return const [];
       if (query.trim().length < repo.minSearchQueryLength) return const [];
-      final page = await repo.search(query, limit: _resultLimit);
-      return page.results.where((item) => !item.isBlacklisted).toList();
+      // TMDB finds nothing for a slip or a missing word, so an empty answer is
+      // retried with looser queries.
+      return await searchTolerant<SeerrDiscoverItem>(
+        query,
+        (q) async => (await repo.search(q, limit: _resultLimit)).results
+            .where((item) => item.mediaType != 'person' || q == query)
+            .where((item) => !item.isBlacklisted)
+            .toList(),
+        (item) => [
+          item.title,
+          item.name,
+          item.originalTitle,
+          item.originalName,
+        ],
+      );
     } catch (_) {
       return const [];
     }
