@@ -1,0 +1,98 @@
+# Fork only: a fast macOS test build for Fernando's Macs (Apple Silicon only).
+# The full fork-macos.yml (universal binary, DMG) stays for deliveries; this one
+# is what a change runs through to be tried on the Pro and the Air.
+#
+# What makes it faster than fork-macos.yml:
+# - arm64 only: no Intel slice of the app, the Dart AOT or the Swift packages;
+# - no DMG built and then unpacked again: the .app is zipped straight away;
+# - pub, CocoaPods, Swift packages, Xcode's DerivedData and the emulator
+#   cores are cached between runs, so a Dart-only change recompiles little;
+# - a newer run of the same branch cancels an older one still going.
+# Never sent upstream.
+name: Fork macOS test build (arm64)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: fork-macos-teste-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.9'
+          cache: true
+      - name: Select newest Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version
+      - name: Week number for the cores cache
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Restore emulator cores
+        id: cores
+        uses: actions/cache@v4
+        with:
+          path: macos/game_host/cores
+          # libretro publishes nightlies; refresh the cores once a week.
+          key: cores-${{ hashFiles('macos/game_host/fetch_cores.sh') }}-${{ steps.week.outputs.week }}
+      - name: Fetch emulator cores
+        if: steps.cores.outputs.cache-hit != 'true'
+        run: macos/game_host/fetch_cores.sh
+      - name: Restore Xcode build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Developer/Xcode/DerivedData
+            macos/Pods
+          key: xcode-arm64-${{ hashFiles('pubspec.lock', 'macos/Podfile.lock', 'macos/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-${{ github.sha }}
+          restore-keys: |
+            xcode-arm64-${{ hashFiles('pubspec.lock', 'macos/Podfile.lock', 'macos/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}-
+            xcode-arm64-
+      - name: Prepare project (ad-hoc signing, packages, AetherEngine patch)
+        run: |
+          set -euxo pipefail
+          sed -i '' \
+            -e 's/DEVELOPMENT_TEAM = [A-Z0-9]*;/DEVELOPMENT_TEAM = "";/g' \
+            -e 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;/g' \
+            -e 's/"CODE_SIGN_IDENTITY\[sdk=macosx\*\]" = "Apple Development";/"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";/g' \
+            macos/Runner.xcodeproj/project.pbxproj
+          flutter build macos --release --config-only --dart-define=DISTRIBUTION_CHANNEL=macos_dmg
+          xcodebuild -resolvePackageDependencies -workspace macos/Runner.xcworkspace -scheme Runner
+          chmod -R u+w ~/Library/Developer/Xcode/DerivedData/*/SourcePackages/checkouts/AetherEngine
+          python3 .github/fork/patch_aether.py
+      - name: Build Moonfin.app (arm64)
+        run: |
+          set -euxo pipefail
+          xcodebuild \
+            -workspace macos/Runner.xcworkspace \
+            -scheme Runner \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- \
+            build | tail -n 200
+          app=$(ls -d ~/Library/Developer/Xcode/DerivedData/Runner-*/Build/Products/Release/Moonfin.app | head -1)
+          mkdir -p out
+          ditto "$app" out/Moonfin.app
+      - name: Re-sign without sandbox and zip
+        run: |
+          set -euxo pipefail
+          codesign --force --deep --sign - \
+            --entitlements macos/Runner/DeveloperID.entitlements out/Moonfin.app
+          codesign -d --entitlements - out/Moonfin.app
+          lipo -archs out/Moonfin.app/Contents/MacOS/Moonfin
+          plutil -p out/Moonfin.app/Contents/Info.plist | grep UsageDescription
+          ditto -c -k --keepParent out/Moonfin.app "Moonfin-fork-arm64-$(git rev-parse --short HEAD).zip"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: moonfin-mac-fork-arm64
+          path: Moonfin-fork-arm64-*.zip
+          compression-level: 0
