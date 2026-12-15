@@ -182,11 +182,33 @@ void main() {
         tester.widget<FractionallySizedBox>(find.byType(FractionallySizedBox));
     expect(fill().widthFactor, closeTo(0.25, 0.01));
     progress = 0.8;
-    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(fill().widthFactor, closeTo(0.8, 0.01));
     progress = null;
-    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 100));
     expect(fill().widthFactor, closeTo(0.8, 0.01));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the bar asks for no frames between its steps or while held', (
+    tester,
+  ) async {
+    double? progress = 0.25;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: FHeroDots(count: 6, active: 2, progress: () => progress),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // A vsync ticker would keep a frame scheduled at all times.
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    progress = null;
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.binding.hasScheduledFrame, isFalse);
     await tester.pumpWidget(const SizedBox());
   });
 

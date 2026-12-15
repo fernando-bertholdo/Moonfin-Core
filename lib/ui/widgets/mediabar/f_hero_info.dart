@@ -315,7 +315,11 @@ class _FHeroDotsState extends State<FHeroDots> {
       _timer = null;
       return;
     }
-    final stepping = progress() != null;
+    final value = progress();
+    final stepping = value != null;
+    // Starting or after a slide change, show where the slide already is
+    // instead of waiting for the first step.
+    if (value != null && (_timer == null || _fill == 0)) _fill = value;
     if (_timer != null && stepping == _stepping) return;
     _timer?.cancel();
     _stepping = stepping;
