@@ -1437,6 +1437,9 @@ class _ContentRowsState extends State<_ContentRows>
     WidgetsBinding.instance.addObserver(this);
     if (PlatformDetection.isDesktop) {
       windowManager.addListener(this);
+      // Fork (Mac consumption): a window opened in the background never gets a
+      // blur event, so read its focus once instead of assuming it is focused.
+      unawaited(_syncWindowFocusOnStart());
     }
     appRouter.routerDelegate.addListener(_onRouteChanged);
     _lastObservedPath = appRouter.routerDelegate.currentConfiguration.uri.path;
@@ -1701,8 +1704,24 @@ class _ContentRowsState extends State<_ContentRows>
     }
   }
 
+  int _windowFocusEvents = 0;
+
+  Future<void> _syncWindowFocusOnStart() async {
+    final eventsBefore = _windowFocusEvents;
+    bool focused;
+    try {
+      focused = await windowManager.isFocused();
+    } catch (_) {
+      return;
+    }
+    // A real focus or blur event that landed meanwhile is newer than this read.
+    if (!mounted || focused || _windowFocusEvents != eventsBefore) return;
+    onWindowBlur();
+  }
+
   @override
   void onWindowBlur() {
+    _windowFocusEvents++;
     _windowHasFocus = false;
     // Fork (Mac consumption): a window behind other windows keeps still.
     if (PlatformDetection.isDesktop) AmbientMotion.held.value = true;
@@ -1711,6 +1730,7 @@ class _ContentRowsState extends State<_ContentRows>
 
   @override
   void onWindowFocus() {
+    _windowFocusEvents++;
     _windowHasFocus = true;
     AmbientMotion.held.value = false;
     _onGlobalFocusChanged();
