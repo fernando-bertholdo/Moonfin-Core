@@ -143,6 +143,10 @@ private final class PreviewPlayer: NSObject, FlutterTexture, PreviewBackend {
     private var openedAt: CFTimeInterval = 0
     private var framesShown = 0
     private var endLogged = false
+    // Item time of the last frame announced to Flutter. A paused item keeps
+    // reporting a ready buffer for the same time, and announcing it again makes
+    // Flutter redraw the whole window on every pump tick.
+    private var lastAnnouncedTime: CMTime = .invalid
 
     init(
         playerId: Int, textures: FlutterTextureRegistry,
@@ -308,6 +312,8 @@ private final class PreviewPlayer: NSObject, FlutterTexture, PreviewBackend {
     /// CADisplayLink initializer that takes a target, so it runs a main runloop
     /// timer at the same interval.
     private func startFramePump() {
+        stopFramePump()
+        lastAnnouncedTime = .invalid
         #if os(macOS)
             let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.onFrame() }
@@ -342,7 +348,9 @@ private final class PreviewPlayer: NSObject, FlutterTexture, PreviewBackend {
             guard let item else { return }
             let time = item.currentTime()
         #endif
+        if time.isValid, CMTimeCompare(time, lastAnnouncedTime) == 0 { return }
         if output.hasNewPixelBuffer(forItemTime: time) {
+            lastAnnouncedTime = time
             framesShown += 1
             if framesShown == 1 {
                 log("first frame at \(PreviewPlayer.format(time)) after \(elapsed)")
@@ -362,15 +370,20 @@ private final class PreviewPlayer: NSObject, FlutterTexture, PreviewBackend {
 
     func resume() {
         player?.play()
+        if output != nil { startFramePump() }
     }
 
+    // A paused or stopped preview shows no new frames, so the pump stops with
+    // it instead of polling the output on the main thread at display rate.
     func pause() {
         player?.pause()
+        stopFramePump()
     }
 
     func stop() {
         logEnd("stopped")
         player?.pause()
+        stopFramePump()
         if !isLive {
             player?.seek(to: .zero)
         }
