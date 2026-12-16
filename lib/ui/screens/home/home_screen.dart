@@ -66,6 +66,7 @@ import '../../../util/focus/scroll_utils.dart';
 import '../../../util/artwork_request_size.dart';
 import '../../../util/device_performance.dart';
 import '../../../util/ambient_motion.dart';
+import '../../../util/home_bench.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/server_url.dart';
 import '../../navigation/app_router.dart';
@@ -981,6 +982,7 @@ class _ContentRowsState extends State<_ContentRows>
   bool get _mediaBarVisible => _mediaBarVisibleNotifier.value;
   set _mediaBarVisible(bool value) {
     if (_mediaBarVisibleNotifier.value != value) {
+      HomeBench.mark('mediaBarVisible=$value');
       _mediaBarVisibleNotifier.value = value;
     }
   }
@@ -1452,6 +1454,10 @@ class _ContentRowsState extends State<_ContentRows>
       // blur event, so read its focus once instead of assuming it is focused.
       unawaited(_syncWindowFocusOnStart());
     }
+    if (HomeBench.enabled) {
+      HomeBench.start();
+      unawaited(_runHomeBench());
+    }
     appRouter.routerDelegate.addListener(_onRouteChanged);
     _lastObservedPath = appRouter.routerDelegate.currentConfiguration.uri.path;
     FocusManager.instance.addListener(_onGlobalFocusChanged);
@@ -1718,6 +1724,50 @@ class _ContentRowsState extends State<_ContentRows>
 
   int _windowFocusEvents = 0;
 
+  /// Fork (hero exit hitch): the scripted moves [HomeBench] measures. Leaves
+  /// the hero by wheel steps and by the Down key, and comes back, a few times
+  /// each, with rests between so each move's frames stand apart.
+  Future<void> _runHomeBench() async {
+    Future<void> rest(int ms) {
+      HomeBench.phase = 'rest';
+      return Future<void>.delayed(Duration(milliseconds: ms));
+    }
+
+    Future<void> wheel(String name, double step, bool Function() done) async {
+      HomeBench.phase = name;
+      for (var i = 0; i < 90 && mounted && !done(); i++) {
+        final position = _scrollController.position;
+        if (position is ScrollPositionWithSingleContext) {
+          position.pointerScroll(step);
+        }
+        await WidgetsBinding.instance.endOfFrame;
+      }
+    }
+
+    await Future<void>.delayed(const Duration(seconds: 14));
+    if (!mounted || !_scrollController.hasClients) return;
+    HomeBench.line({'start': true, 'rows': widget.viewModel.rows.length});
+    for (var i = 0; i < 5 && mounted; i++) {
+      await wheel('wheel-down', 18, () => _scrollController.offset >= 520);
+      await rest(2200);
+      await wheel('wheel-up', -18, () => _scrollController.offset <= 0);
+      await rest(3000);
+    }
+    for (var i = 0; i < 5 && mounted; i++) {
+      _mediaBarFocusNode.requestFocus();
+      await rest(1500);
+      HomeBench.phase = 'key-down';
+      HomeBench.mark('key-down');
+      await _moveFocusFromMediaBarToRows();
+      await Future<void>.delayed(const Duration(milliseconds: 1800));
+      HomeBench.phase = 'key-up';
+      HomeBench.mark('key-up');
+      await _moveFocusFromRowsToMediaBar();
+      await rest(3000);
+    }
+    await HomeBench.finish();
+  }
+
   Future<void> _syncWindowFocusOnStart() async {
     final eventsBefore = _windowFocusEvents;
     bool focused;
@@ -1728,11 +1778,14 @@ class _ContentRowsState extends State<_ContentRows>
     }
     // A real focus or blur event that landed meanwhile is newer than this read.
     if (!mounted || focused || _windowFocusEvents != eventsBefore) return;
+    if (HomeBench.enabled) return;
     onWindowBlur();
   }
 
   @override
   void onWindowBlur() {
+    // The bench runs behind other windows and measures Home as if in front.
+    if (HomeBench.enabled) return;
     _windowFocusEvents++;
     _windowHasFocus = false;
     // Fork (Mac consumption): a window behind other windows keeps still.
@@ -4605,6 +4658,7 @@ class _ContentRowsState extends State<_ContentRows>
     final returning = _returnHoldFocusNode.canRequestFocus;
     final atStart = !scrolledPast && !belowTopRow && !returning;
     if (atStart != _isScrolledToTop) {
+      HomeBench.mark('atStart=$atStart');
       widget.onScrolledToTopChanged?.call(atStart);
     }
   }
@@ -5759,6 +5813,7 @@ class _ContentRowsState extends State<_ContentRows>
                     _rowMoveCacheExtent ?? _rowsRestingCacheExtent,
                   ),
                   itemBuilder: (context, index) {
+                    HomeBench.mark('build:$index');
                     if (includeMediaBar && index == 0) {
                       return ValueListenableBuilder<bool>(
                         valueListenable: _mediaBarVisibleNotifier,
