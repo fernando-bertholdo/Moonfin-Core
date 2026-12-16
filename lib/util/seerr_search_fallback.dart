@@ -89,16 +89,22 @@ List<String> fallbackQueries(String text) {
 
   // Without the articles: "o contratempo" -> "contratempo".
   add(kept.join(' '));
-  // The longest word alone, then its start, so a slip later in the word still
-  // finds the title ("contratenpo" -> "contrat"), then a shorter start.
+  // The longest word alone, then its start one letter shorter at a time, so a
+  // slip later in the word still finds the title ("contratenpo" -> "contrate")
+  // before a short start that matches too many titles for the first page.
   final longest = kept.fold(
     '',
     (String best, w) => w.length > best.length ? w : best,
   );
   if (kept.length > 1) add(longest);
   if (longest.length >= 7) {
-    add(longest.substring(0, math.max(5, longest.length - 4)));
-    add(longest.substring(0, 5));
+    for (
+      var len = longest.length - 1;
+      len >= math.max(5, longest.length - 6);
+      len--
+    ) {
+      add(longest.substring(0, len));
+    }
   }
   return out;
 }

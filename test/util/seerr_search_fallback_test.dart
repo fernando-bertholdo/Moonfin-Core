@@ -84,10 +84,20 @@ void main() {
     () {
       expect(fallbackQueries('o contratempo'), [
         'contratempo',
+        'contratemp',
+        'contratem',
+        'contrate',
         'contrat',
+        'contra',
         'contr',
       ]);
-      expect(fallbackQueries('devorador estrlas'), ['devorador', 'devor']);
+      expect(fallbackQueries('devorador estrlas'), [
+        'devorador',
+        'devorado',
+        'devorad',
+        'devora',
+        'devor',
+      ]);
       expect(fallbackQueries('o a'), isEmpty);
     },
   );
@@ -137,6 +147,16 @@ void main() {
         keyOf: (t) => t.id,
       );
       expect(found.map((t) => t.id), [411088, 3, 9]);
+    });
+    test('a short start that floods the page is not reached', () async {
+      Future<List<_Title>> flood(String q) async => q.length <= 7
+          ? [
+              for (var i = 0; i < 20; i++)
+                (id: 100 + i, title: 'Contrato $i', original: null),
+            ]
+          : _fakeSearch(q);
+      final found = await searchTolerant('um contratenpo', flood, _titles);
+      expect(found.first.id, 411088);
     });
     test('nothing close stays empty', () async {
       expect(
