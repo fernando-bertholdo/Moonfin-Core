@@ -8134,6 +8134,28 @@ class _ContentRowsState extends State<_ContentRows>
         }
       }
     }
+    // Fork (Home F): a focused card under peek prints its title below, and
+    // the Thumb ("landscape") art usually has the title written on it too,
+    // so the textless backdrop goes first ("A Different Man" read twice).
+    if (_peekCardsEnabled() && item.type != 'Episode') {
+      if (item.backdropImageTags.isNotEmpty) {
+        return imageApi.getBackdropImageUrl(
+          item.id,
+          maxWidth: maxW,
+          tag: item.backdropImageTags.first,
+        );
+      }
+      final parentId = item.parentBackdropItemId;
+      final parentTags = item.parentBackdropImageTags;
+      if (parentId != null && parentTags.isNotEmpty) {
+        return imageApi.getBackdropImageUrl(
+          parentId,
+          maxWidth: maxW,
+          tag: parentTags.first,
+        );
+      }
+    }
+
     final itemThumbTag = tagForType(item, 'Thumb');
     if (itemThumbTag != null) {
       return imageApi.getThumbImageUrl(
