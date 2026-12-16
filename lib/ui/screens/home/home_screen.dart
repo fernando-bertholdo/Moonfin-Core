@@ -28,7 +28,6 @@ import '../../../data/repositories/mdblist_repository.dart';
 import '../../../data/repositories/seerr_repository.dart';
 import '../../../data/repositories/tmdb_repository.dart';
 import '../../../data/repositories/user_views_repository.dart';
-import '../../widgets/pedidos/request_island.dart';
 import '../../widgets/seerr/seerr_shortcuts.dart';
 import '../../../data/services/background_service.dart';
 import '../../widgets/modern_row.dart';
@@ -5889,20 +5888,7 @@ class _ContentRowsState extends State<_ContentRows>
                     }
                     final infoIndex = includeMediaBar ? 1 : 0;
                     if (index == infoIndex) {
-                      // Fork: requests on their way sit right above the rows.
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          infoPlaceholderHeightBuilder,
-                          RequestsOnTheWayRow(
-                            posterHeight:
-                                posterSize.portraitHeight *
-                                homeRowPlatformScale(desktopScale),
-                            labelInset: _kHomeRowLabelInset,
-                            headerTop: homeRowHeaderTop(_isHomeRowsStyleV2()),
-                          ),
-                        ],
-                      );
+                      return infoPlaceholderHeightBuilder;
                     }
                     final row = rows[index - headerCount];
                     final rowIndex = index - headerCount;
