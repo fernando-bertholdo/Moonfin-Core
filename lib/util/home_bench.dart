@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show File, FileMode, Platform;
+import 'dart:io' show File, FileMode, IOSink, Platform;
 import 'dart:ui' show FrameTiming;
 
 import 'package:flutter/foundation.dart';
@@ -22,7 +22,7 @@ class HomeBench {
       ? null
       : Platform.environment['MOONFIN_HOME_BENCH'];
 
-  static bool get enabled => _path != null && _path.isNotEmpty;
+  static bool get enabled => _path?.isNotEmpty ?? false;
 
   static String phase = 'idle';
   static final List<String> _marks = [];
