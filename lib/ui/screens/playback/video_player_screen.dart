@@ -3035,7 +3035,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen>
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        _cancelPopAfterBackKeyUp = runAfterBackKeyUp(_popPlayerRoute);
+        // Fork: desktops leave at once. An Escape that took the Mac window out
+        // of fullscreen never sends its key up, so waiting for it left the
+        // player stopped on a black screen until Escape was pressed again.
+        _cancelPopAfterBackKeyUp = runAfterBackKeyUp(
+          _popPlayerRoute,
+          wait: !PlatformDetection.useDesktopUi,
+        );
       });
     }
     unawaited(

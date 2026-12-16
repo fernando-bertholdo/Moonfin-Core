@@ -9,8 +9,14 @@ import 'dpad_keys.dart';
 /// lands on the page below and closes it as well. The key up is marked handled
 /// so it can't raise another back, and the returned callback drops a wait that
 /// hasn't finished.
-VoidCallback runAfterBackKeyUp(VoidCallback action) {
-  if (!HardwareKeyboard.instance.logicalKeysPressed.any((k) => k.isBackKey)) {
+///
+/// [wait] false runs [action] now even with a Back key down. Desktops send no
+/// system back after the key up, and macOS drops the Escape key up when that
+/// Escape takes the window out of fullscreen, so the keyboard keeps reporting
+/// Escape as held and a wait there would never end.
+VoidCallback runAfterBackKeyUp(VoidCallback action, {bool wait = true}) {
+  if (!wait ||
+      !HardwareKeyboard.instance.logicalKeysPressed.any((k) => k.isBackKey)) {
     action();
     return () {};
   }

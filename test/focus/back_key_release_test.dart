@@ -53,4 +53,20 @@ void main() {
     expect(ran, 0);
     expect(handled, isFalse);
   });
+
+  testWidgets('without a wait it runs at once even with Back held', (
+    tester,
+  ) async {
+    // macOS drops the key up of an Escape that leaves fullscreen, so the
+    // keyboard can report Escape held long after it came up.
+    var ran = 0;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    runAfterBackKeyUp(() => ran++, wait: false);
+    expect(ran, 1);
+
+    final handled = await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+
+    expect(ran, 1);
+    expect(handled, isFalse);
+  });
 }
