@@ -37,6 +37,7 @@ import '../../preference/user_preferences.dart';
 import '../navigation/app_router.dart';
 import '../navigation/destinations.dart';
 import '../screensaver/screensaver_controller.dart';
+import '../../util/home_bench.dart';
 import '../../util/language_matching.dart';
 import '../../util/overlay_color_palette.dart';
 import '../../util/overview_text.dart';
@@ -533,6 +534,7 @@ class _MediaBarState extends State<MediaBar>
   void didUpdateWidget(MediaBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.externallyPaused != oldWidget.externallyPaused) {
+      HomeBench.mark('barPaused=${widget.externallyPaused}');
       if (widget.externallyPaused) {
         _holdAutoAdvance();
         _cancelTrailerPreview();
@@ -1073,6 +1075,7 @@ class _MediaBarState extends State<MediaBar>
     bool retainYouTubePlayer = false,
   }) {
     final wasTrailerPlaying = _isTrailerPlaying;
+    if (wasTrailerPlaying) HomeBench.mark('trailerStop');
     final wasUsingMedia3 = _trailerUsingMedia3;
     final wasUsingAppleTv = _trailerUsingAppleTv;
     _trailerRevealTimer?.cancel();
