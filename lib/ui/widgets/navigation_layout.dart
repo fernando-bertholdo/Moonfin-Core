@@ -496,7 +496,7 @@ class _NavigationLayoutState extends State<NavigationLayout>
                     left: 0,
                     right: 0,
                     top: 0,
-                    height: maxTranslate + 48,
+                    height: maxTranslate + 40,
                     child: IgnorePointer(
                       child: ValueListenableBuilder<bool>(
                         valueListenable: _contentScrolled,
@@ -514,13 +514,16 @@ class _NavigationLayoutState extends State<NavigationLayout>
                               begin: Alignment.topCenter,
                               end: Alignment.bottomCenter,
                               colors: const [
-                                Color(0xF20B0C10),
-                                Color(0xE60B0C10),
+                                // Solid under the buttons, avatar and clock,
+                                // so nothing scrolled under them reads
+                                // through; a short fade below.
+                                Color(0xFF0B0C10),
+                                Color(0xFF0B0C10),
                                 Color(0x000B0C10),
                               ],
                               stops: [
                                 0.0,
-                                maxTranslate / (maxTranslate + 48),
+                                maxTranslate / (maxTranslate + 40),
                                 1.0,
                               ],
                             ),
