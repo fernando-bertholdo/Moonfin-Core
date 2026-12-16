@@ -1718,11 +1718,13 @@ class _ContentRowsState extends State<_ContentRows>
   Future<void> _runHomeBench() async {
     Future<void> rest(int ms) {
       HomeBench.phase = 'rest';
+      HomeBench.mark('ph:rest');
       return Future<void>.delayed(Duration(milliseconds: ms));
     }
 
     Future<void> wheel(String name, double step, bool Function() done) async {
       HomeBench.phase = name;
+      HomeBench.mark('ph:$name');
       for (var i = 0; i < 90 && mounted && !done(); i++) {
         final position = _scrollController.position;
         if (position is ScrollPositionWithSingleContext) {

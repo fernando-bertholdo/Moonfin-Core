@@ -5,6 +5,7 @@ import 'package:server_core/server_core.dart';
 
 import '../../../data/models/aggregated_item.dart';
 import '../../../util/ambient_motion.dart';
+import '../../../util/home_bench.dart';
 import '../../../util/image_fetch_priority.dart';
 import '../../widgets/bounded_network_image.dart';
 import '../../widgets/image_source.dart';
@@ -221,6 +222,7 @@ class _PeekStillsLayerState extends State<PeekStillsLayer> {
       // A still that fails to load is skipped; the timer moves on.
     }
     if (!mounted || generation != _generation) return;
+    HomeBench.mark('peekStill');
     setState(() => _index = next);
     widget.onStill?.call(url);
     _timer = null;
