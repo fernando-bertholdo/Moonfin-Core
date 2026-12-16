@@ -25,6 +25,14 @@ class HomeBench {
 
   static bool get enabled => _path?.isNotEmpty ?? false;
 
+  static final String _off = kIsWeb
+      ? ''
+      : (Platform.environment['MOONFIN_BENCH_OFF'] ?? '');
+
+  /// Bench-only switch to leave one suspect out of a run
+  /// (`MOONFIN_BENCH_OFF=fade,island,...`). Always false outside the bench.
+  static bool off(String what) => enabled && _off.split(',').contains(what);
+
   static String phase = 'idle';
   static final List<String> _marks = [];
   static IOSink? _sink;

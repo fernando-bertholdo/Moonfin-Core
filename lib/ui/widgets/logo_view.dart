@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'offline_aware_image.dart';
 import 'package:flutter/material.dart';
 import 'package:moonfin_design/moonfin_design.dart';
+import '../../util/home_bench.dart';
 
 /// A logo display widget with a drop shadow that follows the image shape.
 class LogoView extends StatelessWidget {
@@ -47,6 +48,7 @@ class LogoView extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           ImageFiltered(
+            enabled: !HomeBench.off('logoblur'),
             imageFilter: ui.ImageFilter.blur(
               sigmaX: 3,
               sigmaY: 3,
