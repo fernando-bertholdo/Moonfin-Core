@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' show Timeline;
 import 'dart:io' show File, FileMode, IOSink, Platform;
-import 'dart:ui' show FrameTiming;
+import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -33,7 +34,7 @@ class HomeBench {
   /// Leaves a note on the next frame. A no-op unless the bench is on.
   static void mark(String what) {
     if (!enabled) return;
-    _marks.add('${_clock.elapsedMilliseconds}:$what');
+    _marks.add('${(Timeline.now / 1000).round()}:$what');
   }
 
   static void start() {
@@ -55,6 +56,10 @@ class HomeBench {
       sink.writeln(jsonEncode({
         'f': t.frameNumber,
         'ms': _clock.elapsedMilliseconds,
+        // Same monotonic clock as the marks, so a slow frame can be put next
+        // to what happened just before it.
+        'vs': (t.timestampInMicroseconds(FramePhase.vsyncStart) / 1000).round(),
+        'rs': (t.timestampInMicroseconds(FramePhase.rasterStart) / 1000).round(),
         'ph': phase,
         'build': t.buildDuration.inMicroseconds / 1000,
         'raster': t.rasterDuration.inMicroseconds / 1000,
