@@ -123,6 +123,11 @@ class MediaBar extends StatefulWidget {
   /// Fork (Home F parallax): how far Home has scrolled. The F hero's art
   /// trails the scroll and fades with it, so leaving the top has no step.
   final ValueListenable<double>? scrollOffset;
+
+  /// Fork (Mac consumption): marks the F hero's bottom fade, which is a color
+  /// gradient rather than a ShaderMask.
+  @visibleForTesting
+  static const bottomFadeKey = ValueKey<String>('mediaBarBottomFade');
   final Future<void> Function()? onNavigateDown;
   final VoidCallback? onNavigateUp;
   final VoidCallback? onNavigateLeft;
@@ -297,6 +302,43 @@ class _MediaBarState extends State<MediaBar>
         ).createShader(bounds);
       },
       child: backdrop,
+    );
+  }
+
+  /// Fork (Mac consumption): the F hero version of [_fadeBackdropBottom].
+  /// A ShaderMask renders the whole full-screen backdrop into an offscreen
+  /// pass and blends it on every frame the hero moves, which was most of the
+  /// raster thread's time while scrolling the Home. The F hero already sits
+  /// on [color] and ends in it at the bottom, so laying a gradient of that
+  /// color over the same band gives the same pixels with one plain draw.
+  Widget _fadeBackdropBottomToColor(Widget backdrop, Color color) {
+    if (!PlatformDetection.useDesktopUi) return backdrop;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        if (!height.isFinite || height <= 0) return backdrop;
+        final fade = widget.rowPeek > 0 ? widget.rowPeek * 1.5 : height * 0.2;
+        final start = (1 - fade / height).clamp(0.0, 1.0);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            backdrop,
+            IgnorePointer(
+              child: DecoratedBox(
+                key: MediaBar.bottomFadeKey,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [color.withValues(alpha: 0), color],
+                    stops: [start, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -2366,12 +2408,13 @@ class _MediaBarState extends State<MediaBar>
               AnimatedOpacity(
                 opacity: hasVisibleTrailerVideo ? 0 : 1,
                 duration: const Duration(milliseconds: 250),
-                child: _fadeBackdropBottom(
+                child: _fadeBackdropBottomToColor(
                   _BackdropLayer(
                     items: items,
                     currentIndex: _currentIndex,
                     alignment: const Alignment(0.3, -0.4),
                   ),
+                  bg,
                 ),
               ),
               ..._buildVideoOverlays(allowPersistentMedia3: true),

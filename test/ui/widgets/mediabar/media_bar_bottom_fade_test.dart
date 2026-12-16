@@ -87,7 +87,9 @@ void main() {
         ),
       ),
     );
-    final found = find.byType(ShaderMask).evaluate().isNotEmpty;
+    final found =
+        find.byType(ShaderMask).evaluate().isNotEmpty ||
+        find.byKey(MediaBar.bottomFadeKey).evaluate().isNotEmpty;
     await tester.pumpWidget(const SizedBox());
     return found;
   }
