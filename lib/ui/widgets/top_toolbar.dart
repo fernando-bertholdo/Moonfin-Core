@@ -50,7 +50,9 @@ import 'shuffle_overlay.dart';
 import 'user_menu_dialog.dart';
 
 import 'offline_aware_image.dart';
+
 import 'package:playback_core/playback_core.dart';
+
 import '../../data/models/aggregated_item.dart';
 import '../../data/services/media_server_client_factory.dart';
 import '../../util/focus/dpad_keys.dart';
@@ -953,7 +955,12 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
     final active = widget.activeRoute;
     if (active == null) return false;
     final path = Uri.parse(
-      libraryRoute(lib.id, lib.collectionType, lib.name, serverId: lib.serverId),
+      libraryRoute(
+        lib.id,
+        lib.collectionType,
+        lib.name,
+        serverId: lib.serverId,
+      ),
     ).path;
     return Uri.parse(active).path == path;
   }
@@ -1037,8 +1044,7 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
                     final musicNodes =
                         _musicBarFocusNode.descendants
                             .where(
-                              (n) =>
-                                  !n.skipTraversal && _isLaidOutFocusNode(n),
+                              (n) => !n.skipTraversal && _isLaidOutFocusNode(n),
                             )
                             .map((n) {
                               final box =
@@ -1091,8 +1097,7 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
                       if (!n.skipTraversal &&
                           _isLaidOutFocusNode(n) &&
                           !_isDescendantOf(n, _musicBarFocusNode)) {
-                        final box =
-                            n.context!.findRenderObject() as RenderBox?;
+                        final box = n.context!.findRenderObject() as RenderBox?;
                         final pos = box?.localToGlobal(Offset.zero);
                         if (pos != null && pos.dx > 0) {
                           targetNode = n;
@@ -1425,8 +1430,9 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
     final navLibraries = _navLibraries;
     final showLibraries =
         !kidsMode && _prefs.get(UserPreferences.showLibrariesInToolbar);
-    final showLibrariesIndividually =
-        _prefs.get(UserPreferences.showLibrariesIndividually);
+    final showLibrariesIndividually = _prefs.get(
+      UserPreferences.showLibrariesIndividually,
+    );
     final alwaysExpanded = _prefs.get(UserPreferences.navbarAlwaysExpanded);
     final showSyncPlay =
         !kidsMode &&
@@ -1505,21 +1511,21 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
               ),
               // Tabline keeps search with the avatar on the right.
               if (!tabline) ...[
-              _gap(),
-              _orderButton(
-                order: (order++).toDouble(),
-                child: ExpandableIconButton(
-                  key: const ValueKey('toolbar_search'),
-                  forceExpanded: alwaysExpanded,
-                  icon: Icons.search_rounded,
-                  label: l10n.search,
-                  baseColor: nextNavColor(),
-                  onPressed: () {
-                    if (_isActive(Destinations.search)) return;
-                    context.navigateTopLevel(Destinations.search);
-                  },
+                _gap(),
+                _orderButton(
+                  order: (order++).toDouble(),
+                  child: ExpandableIconButton(
+                    key: const ValueKey('toolbar_search'),
+                    forceExpanded: alwaysExpanded,
+                    icon: Icons.search_rounded,
+                    label: l10n.search,
+                    baseColor: nextNavColor(),
+                    onPressed: () {
+                      if (_isActive(Destinations.search)) return;
+                      context.navigateTopLevel(Destinations.search);
+                    },
+                  ),
                 ),
-              ),
               ],
               if (showShuffle) ...[
                 _gap(),
@@ -1641,7 +1647,9 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
                     key: const ValueKey('toolbar_seerr'),
                     selected: _isActive(Destinations.seerrDiscover),
                     atlasKey: 'seerr',
-                    atlasSpec: atlas ? atlasSeerrSpec(l10n, seerrNavLabel) : null,
+                    atlasSpec: atlas
+                        ? atlasSeerrSpec(l10n, seerrNavLabel)
+                        : null,
                     forceExpanded: alwaysExpanded,
                     baseColor: nextNavColor(),
                     iconBuilder: (size, color) => seerrPrefs.isSeerrVariant
@@ -1982,10 +1990,7 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
             isNeon: isNeon,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [child],
-              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [child]),
             ),
           ),
         ),
@@ -2029,9 +2034,24 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         mainAxisSize: MainAxisSize.min,
         children: [
           const RequestIslandSlot(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: clockText,
+          // Fork: while requests sit behind the clock, the clock opens their
+          // list too, not just the small dot beside it.
+          ListenableBuilder(
+            listenable: requestProgress,
+            builder: (context, child) => hasVisibleRequests
+                ? MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => showRequestTimeline(context),
+                      child: child,
+                    ),
+                  )
+                : child!,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: clockText,
+            ),
           ),
         ],
       ),
@@ -2392,7 +2412,10 @@ class _ToolbarLibrariesTriggerButtonState
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: TablineTabLabel(
                     label: widget.label,
-                    focused: InputModeTracker.showFocusVisuals(context, _focused),
+                    focused: InputModeTracker.showFocusVisuals(
+                      context,
+                      _focused,
+                    ),
                     selected: widget.expanded,
                     hovered: _hovered,
                     fontSize: tablineFontSize(
@@ -2402,42 +2425,42 @@ class _ToolbarLibrariesTriggerButtonState
                   ),
                 )
               : AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            curve: Curves.easeOut,
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: EdgeInsets.symmetric(
-              horizontal: showLabel ? 18 : 10,
-              vertical: 10,
-            ),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: AppRadius.circular(36),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Image.asset(
-                  'assets/icons/clapperboard.png',
-                  width: 24,
-                  height: 24,
-                  color: fgColor,
-                  fit: BoxFit.contain,
-                ),
-                if (showLabel) ...[
-                  const SizedBox(width: 10),
-                  Text(
-                    widget.label,
-                    style: TextStyle(
-                      color: fgColor,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOut,
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: showLabel ? 18 : 10,
+                    vertical: 10,
                   ),
-                ],
-              ],
-            ),
-          ),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: AppRadius.circular(36),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        'assets/icons/clapperboard.png',
+                        width: 24,
+                        height: 24,
+                        color: fgColor,
+                        fit: BoxFit.contain,
+                      ),
+                      if (showLabel) ...[
+                        const SizedBox(width: 10),
+                        Text(
+                          widget.label,
+                          style: TextStyle(
+                            color: fgColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
         ),
       ),
     );
@@ -2542,7 +2565,10 @@ class _ToolbarLibraryLabelButtonState
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   child: TablineTabLabel(
                     label: widget.label,
-                    focused: InputModeTracker.showFocusVisuals(context, _focused),
+                    focused: InputModeTracker.showFocusVisuals(
+                      context,
+                      _focused,
+                    ),
                     hovered: _hovered,
                     fontSize: tablineFontSize(
                       isMobile: PlatformDetection.useMobileUi,
@@ -2551,25 +2577,28 @@ class _ToolbarLibraryLabelButtonState
                   ),
                 )
               : AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: active
-                ? BoxDecoration(
-                    color: bgColor,
-                    borderRadius: AppRadius.circular(22),
-                  )
-                : null,
-            child: Text(
-              widget.label,
-              style: TextStyle(
-                color: fgColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+                  duration: const Duration(milliseconds: 120),
+                  curve: Curves.easeOut,
+                  constraints: const BoxConstraints(minHeight: 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: active
+                      ? BoxDecoration(
+                          color: bgColor,
+                          borderRadius: AppRadius.circular(22),
+                        )
+                      : null,
+                  child: Text(
+                    widget.label,
+                    style: TextStyle(
+                      color: fgColor,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
         ),
       ),
     );
@@ -2657,9 +2686,8 @@ class _LibrariesDropdownState extends State<_LibrariesDropdown> {
   }
 
   double _calculateMenuWidth(BuildContext context, double screenWidth) {
-    final baseStyle = (Theme.of(context).textTheme.bodyMedium ??
-            const TextStyle())
-        .copyWith(
+    final baseStyle =
+        (Theme.of(context).textTheme.bodyMedium ?? const TextStyle()).copyWith(
           fontSize: 15,
           fontWeight: FontWeight.w500,
         );
@@ -2669,10 +2697,7 @@ class _LibrariesDropdownState extends State<_LibrariesDropdown> {
     );
     double maxTextWidth = 0.0;
     for (final lib in widget.libraries) {
-      textPainter.text = TextSpan(
-        text: lib.name,
-        style: baseStyle,
-      );
+      textPainter.text = TextSpan(text: lib.name, style: baseStyle);
       textPainter.layout();
       if (textPainter.width > maxTextWidth) {
         maxTextWidth = textPainter.width;
@@ -2805,16 +2830,11 @@ class _LibrariesDropdownState extends State<_LibrariesDropdown> {
 
     return Container(
       width: _menuWidth,
-      constraints: BoxConstraints(
-        maxHeight: maxMenuHeight,
-      ),
+      constraints: BoxConstraints(maxHeight: maxMenuHeight),
       decoration: BoxDecoration(
         color: widget.surfaceColor,
         borderRadius: AppRadius.circular(12),
-        border: Border.all(
-          color: borderColor,
-          width: 1.2,
-        ),
+        border: Border.all(color: borderColor, width: 1.2),
         boxShadow: [
           if (isNeon)
             BoxShadow(
@@ -2991,14 +3011,15 @@ class _LibraryDropdownItemState extends State<_LibraryDropdownItem> {
               widget.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: (Theme.of(context).textTheme.bodyMedium ??
-                      const TextStyle())
-                  .copyWith(
-                    color:
-                        (_isHovered || _isFocused) ? focusColor : Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                  ),
+              style:
+                  (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
+                      .copyWith(
+                        color: (_isHovered || _isFocused)
+                            ? focusColor
+                            : Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
             ),
           ),
         ),
