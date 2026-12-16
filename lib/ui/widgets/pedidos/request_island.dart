@@ -408,11 +408,10 @@ class _ListenState extends State<_Listen> {
 // ---------------------------------------------------------------------------
 // The clock's capsule.
 
-/// The request part of the clock's capsule: ring, title and step, then a thin
-/// divider before the clock. Several requests stack their rings under a count
-/// ("3 a caminho"). Once the capsule is back to just the clock, finished
-/// requests from the last day still sit behind a small dot. Click opens the
-/// list. Takes no room when there is nothing to show.
+/// What the requests pill beside the clock holds: ring, title and step.
+/// Several requests stack their rings under a count ("3 a caminho"). After
+/// the first hour a finished request shrinks to just its ring, for up to a
+/// day. Click opens the list. Takes no room when there is nothing to show.
 class RequestIslandSlot extends StatelessWidget {
   /// Draws the divider that separates it from the clock.
   final bool divider;
@@ -430,24 +429,13 @@ class RequestIslandSlot extends StatelessWidget {
             lead != null && list.every((r) => r.stage == RequestStage.ready);
         final Widget child;
         if (lead == null) {
+          // After the capsule's hour: just the newest finished ring, for up
+          // to a day.
           child = s.visible.isEmpty
               ? const SizedBox(height: 1)
               : _tappable(
                   context,
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: requestStageColor(RequestStage.ready),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      SizedBox(width: divider ? 14 : 4),
-                    ],
-                  ),
+                  _RingStack(requests: s.visible.take(1).toList()),
                 );
         } else {
           final line = summary?.line ?? _slotLine(lead);

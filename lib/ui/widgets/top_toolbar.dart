@@ -1978,37 +1978,46 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         clockBehavior == ClockBehavior.inMenus;
     final isNeon = ThemeRegistry.active.id == ThemeRegistry.neonPulseId;
 
-    // Fork: requests on their way share the clock's capsule, which matches
-    // the navbar pill. Without the clock, the capsule shows only while a
-    // request is on its way.
-    Widget capsule(Widget child) => LayoutBuilder(
+    // Fork: the clock keeps a pill of its own, and requests get a second
+    // pill to its left drawn the same way, which comes and goes without
+    // moving the clock. Alerts and the list hang from the pair.
+    Widget pill(Widget child, {double padding = 10}) => _wrapPill(
+      isNeon: isNeon,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: padding),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [child]),
+      ),
+    );
+    final requests = ListenableBuilder(
+      listenable: requestProgress,
+      builder: (context, _) => hasVisibleRequests
+          ? Padding(
+              padding: EdgeInsets.only(right: showClock ? 10 : 0),
+              child: requestProgress.visibleInCapsule.isEmpty
+                  ? pill(const RequestIslandSlot(divider: false), padding: 11)
+                  : pill(
+                      const Padding(
+                        padding: EdgeInsets.only(right: 6),
+                        child: RequestIslandSlot(divider: false),
+                      ),
+                    ),
+            )
+          : const SizedBox.shrink(),
+    );
+    Widget pair(List<Widget> children) => LayoutBuilder(
       builder: (context, c) => CompositedTransformTarget(
         link: requestIslandLink,
         child: SizedBox(
           height: c.maxHeight.isFinite ? c.maxHeight : 56,
-          child: _wrapPill(
-            isNeon: isNeon,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [child]),
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
           ),
         ),
       ),
     );
-    if (!showClock) {
-      return ListenableBuilder(
-        listenable: requestProgress,
-        builder: (context, _) => hasVisibleRequests
-            ? capsule(
-                const Padding(
-                  padding: EdgeInsets.only(right: 6),
-                  child: RequestIslandSlot(divider: false),
-                ),
-              )
-            : const SizedBox.shrink(),
-      );
-    }
+    if (!showClock) return pair([requests]);
 
     final clockText = ValueListenableBuilder<String>(
       valueListenable: _currentTime,
@@ -2016,12 +2025,15 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         return Text(
           time,
           textDirection: TextDirection.ltr,
+          textAlign: TextAlign.center,
           style: TextStyle(
             color: isNeon
                 ? AppColorScheme.onSurface
                 : Colors.white.withValues(alpha: 0.9),
             fontSize: 22,
             fontWeight: FontWeight.w500,
+            // Digits of one width, so the time changing never resizes the pill.
+            fontFeatures: const [FontFeature.tabularFigures()],
             shadows: isNeon
                 ? const [Shadow(color: Color(0x6600E5FF), blurRadius: 8)]
                 : null,
@@ -2029,33 +2041,18 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         );
       },
     );
-    return capsule(
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const RequestIslandSlot(),
-          // Fork: while requests sit behind the clock, the clock opens their
-          // list too, not just the small dot beside it.
-          ListenableBuilder(
-            listenable: requestProgress,
-            builder: (context, child) => hasVisibleRequests
-                ? MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => showRequestTimeline(context),
-                      child: child,
-                    ),
-                  )
-                : child!,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: clockText,
-            ),
+    return pair([
+      requests,
+      pill(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 58),
+            child: clockText,
           ),
-        ],
+        ),
       ),
-    );
+    ]);
   }
 
   Widget _gap() => SizedBox(
