@@ -1988,6 +1988,10 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         child: Row(mainAxisSize: MainAxisSize.min, children: [child]),
       ),
     );
+    // The requests pill only mounts once there is something to show, so the
+    // toolbar starts the polling itself (the pill used to, from inside the
+    // clock's capsule).
+    scheduleMicrotask(requestProgress.ensureStarted);
     final requests = ListenableBuilder(
       listenable: requestProgress,
       builder: (context, _) => hasVisibleRequests
