@@ -34,7 +34,9 @@ String? peekStillsTargetId(AggregatedItem item) {
 
 /// Picks up to [max] textless backdrops out of a RemoteImages answer, best
 /// voted first. Backdrops with a language carry a title or a tagline, which
-/// would repeat the card's own label.
+/// would repeat the card's own label. Only TheMovieDb's are trusted: other
+/// providers (Fanart.tv) leave the language empty on art with the title
+/// printed on it, as "A Different Man" showed.
 List<String> pickTextlessStills(List<dynamic> images, {int max = 5}) {
   final candidates = <Map<String, dynamic>>[];
   for (final entry in images) {
@@ -42,6 +44,12 @@ List<String> pickTextlessStills(List<dynamic> images, {int max = 5}) {
     final image = entry.cast<String, dynamic>();
     final language = image['Language'];
     if (language is String && language.isNotEmpty) continue;
+    final provider = image['ProviderName'];
+    if (provider is String &&
+        provider.isNotEmpty &&
+        provider != 'TheMovieDb') {
+      continue;
+    }
     final url = (image['ThumbnailUrl'] ?? image['Url'])?.toString();
     if (url == null || url.isEmpty) continue;
     candidates.add(image);

@@ -25,6 +25,14 @@ void main() {
       expect(stills, ['https://x/d.jpg', 'https://x/c.jpg', 'https://x/w780/a.jpg']);
     });
 
+    test('trusts only TheMovieDb, whose textless tag is reliable', () {
+      final stills = pickTextlessStills([
+        {'Url': 'https://x/fanart.jpg', 'ProviderName': 'Fanart', 'VoteCount': 50},
+        {'Url': 'https://x/tmdb.jpg', 'ProviderName': 'TheMovieDb', 'VoteCount': 2},
+      ]);
+      expect(stills, ['https://x/tmdb.jpg']);
+    });
+
     test('drops duplicates, entries without a url and caps the list', () {
       final images = [
         for (var i = 0; i < 8; i++) {'Url': 'https://x/$i.jpg', 'VoteCount': 8 - i},
