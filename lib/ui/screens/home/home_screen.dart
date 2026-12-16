@@ -1,3 +1,5 @@
+import '../../../data/services/premios/premios_service.dart';
+import '../../widgets/award_widgets.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -818,6 +820,7 @@ class _ContentRowsState extends State<_ContentRows>
   // Fork (Home F): room under a row's posters for the title and one line, and
   // what's added under it so rows sit 32 apart, caption to next title.
   static const double _kPeekLabelBudget = 64.0;
+  Object? _awardsRowsSeen;
   static const double _kPeekRowGap = 8.0;
   static const double _kHomeRowTrailingInset = 20.0;
   static const double _focusedRowExtraSpacing = 20.0;
@@ -2681,6 +2684,39 @@ class _ContentRowsState extends State<_ContentRows>
 
   /// Peek cards only run on desktop Modern rows, where a focused card already
   /// grows wide enough to carry stills.
+  // Fork (prototype): facts line plus the title's awards, rebuilt when they arrive.
+  Widget _awardsSubtitle(BuildContext context, AggregatedItem item, String facts) {
+    final style = (Theme.of(context).textTheme.bodySmall ?? const TextStyle(fontSize: 12)).copyWith(
+      color: Theme.of(context).colorScheme.onSurface.withAlpha(180),
+      shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
+    );
+    return AwardsListener(
+      read: () => PremiosService.instance.awardsFor(item),
+      builder: (context, a) {
+        if (a == null) return Text(facts, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+        if (AwardsVariant.card == 'merge') {
+          return Text.rich(
+            TextSpan(children: [
+              TextSpan(text: '$facts  ·  '),
+              const WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(Icons.emoji_events_rounded, size: 13, color: kAwardGold)),
+              TextSpan(text: ' ${a.card.split(' · ').first}', style: const TextStyle(color: kAwardGold, fontWeight: FontWeight.w600)),
+            ]),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: style,
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(facts, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+            const SizedBox(height: 2),
+            AwardLine(a.card, fontSize: (style.fontSize ?? 12)),
+          ],
+        );
+      },
+    );
+  }
+
   bool _peekCardsEnabled() =>
       !PlatformDetection.useMobileUi &&
       _isHomeRowsStyleV2() &&
@@ -5546,6 +5582,13 @@ class _ContentRowsState extends State<_ContentRows>
   @override
   Widget build(BuildContext context) {
     final rows = widget.viewModel.rows;
+    // Fork (prototype): one batched awards lookup per new set of rows.
+    if (_peekCardsEnabled() && !identical(rows, _awardsRowsSeen)) {
+      _awardsRowsSeen = rows;
+      for (final r in rows) {
+        PremiosService.instance.request(r.items);
+      }
+    }
     // Fork (Home F): one open card at a time, so the mouse and the keyboard
     // don't each grow one.
     _v2Expansion.singleExpansion = _peekCardsEnabled();
@@ -7117,7 +7160,14 @@ class _ContentRowsState extends State<_ContentRows>
                               ? homeRowModernMetadataLine(item)
                               : item.subtitle;
                         }
-                        cardSubtitleWidget = null;
+                        // Fork (prototype): the focused card under peek adds its
+                        // awards, as a gold line or merged into the facts.
+                        final peekFocused = _peekCardsEnabled() &&
+                            canUseExpandedV2Card &&
+                            effectiveV2Focused;
+                        cardSubtitleWidget = peekFocused && cardSubtitle != null
+                            ? _awardsSubtitle(context, item, cardSubtitle)
+                            : null;
                       }
 
                       // Seerr genre cards print their name across the artwork,

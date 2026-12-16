@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../../../data/models/aggregated_item.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../widgets/bounded_network_image.dart';
+import '../../../data/services/premios/premios_service.dart';
+import '../../widgets/award_widgets.dart';
 import 'home_row_card_image.dart';
 
 /// Which way the details drawer was left, so the Home can put focus back on
@@ -55,9 +57,14 @@ class HomePeekDrawer extends StatefulWidget {
 class _HomePeekDrawerState extends State<HomePeekDrawer> {
   final _playFocus = FocusNode(debugLabel: 'home_peek_play');
 
+  void _onAwards() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    PremiosService.instance.addListener(_onAwards);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _playFocus.requestFocus();
     });
@@ -65,6 +72,7 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
 
   @override
   void dispose() {
+    PremiosService.instance.removeListener(_onAwards);
     _playFocus.dispose();
     super.dispose();
   }
@@ -106,6 +114,10 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
     final facts = homeRowModernMetadataLine(item);
     final rating = item.communityRating;
     final overview = (item.overview ?? '').trim();
+    PremiosService.instance.request([item]);
+    final awards = PremiosService.instance.awardsFor(item);
+    final seal = AwardsVariant.drawer == 'selo' && awards != null;
+    final awardLine = AwardsVariant.drawer == 'line' && awards != null && awards.line1.isNotEmpty;
 
     return Focus(
       onKeyEvent: _onKey,
@@ -179,6 +191,10 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
                         ),
                       ),
                       SizedBox(height: 6 * s),
+                      if (seal) ...[
+                        AwardSeal(awards: awards, scale: s),
+                        SizedBox(height: 4 * s),
+                      ],
                       Text(
                         title,
                         maxLines: 2,
@@ -221,12 +237,22 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
                           fontSize: 14 * s,
                         ),
                       ),
+                      if (awardLine) ...[
+                        SizedBox(height: 10 * s),
+                        AwardLine(awards.line1, fontSize: 15 * s, weight: FontWeight.w700),
+                        if (awards.line2.isNotEmpty)
+                          Padding(
+                            padding: EdgeInsets.only(left: 22 * s, top: 3 * s),
+                            child: Text(awards.line2, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: const Color(0xFFC9B98F), fontSize: 13 * s)),
+                          ),
+                      ],
                       if (overview.isNotEmpty) ...[
                         SizedBox(height: 10 * s),
                         Flexible(
                           child: Text(
                             overview,
-                            maxLines: 4,
+                            maxLines: awardLine || seal ? 3 : 4,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: Colors.white.withValues(alpha: 0.82),

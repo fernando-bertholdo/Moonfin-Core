@@ -1,3 +1,4 @@
+import '../../widgets/award_widgets.dart';
 import 'dart:async';
 import 'dart:ui';
 
@@ -4227,6 +4228,7 @@ class _HeaderSection extends StatelessWidget {
               ],
             ),
           ),
+        if (!isEpisode && !isMobile) TitleAwardSeal(item: item),
         if (!isEpisode &&
             item.logoImageTag != null &&
             visibility.shows(DetailSection.logo))
@@ -4343,6 +4345,7 @@ class _HeaderSection extends StatelessWidget {
           ),
           const SizedBox(height: 8),
         ],
+        if (!isEpisode && !isMobile) TitleAwardsBlock(item: item),
       ],
     );
 

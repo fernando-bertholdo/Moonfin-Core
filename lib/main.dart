@@ -1,3 +1,4 @@
+import 'data/services/premios/premios_service.dart' show AwardsVariant;
 import 'dart:async';
 
 import 'package:audio_session/audio_session.dart';
@@ -865,6 +866,9 @@ Future<void> autoDownloadBackgroundMain() =>
     auto_download_bg.autoDownloadBackgroundMain();
 
 void main() async {
+  // Fork (prototype): awards look, ?premios=card:drawer on web or --dart-define.
+  AwardsVariant.parse(Uri.base.queryParameters['premios'] ??
+      const String.fromEnvironment('MOONFIN_PREMIOS_VARIANT', defaultValue: 'line:line'));
   if (PlatformDetection.isFlatpak) installFlatpakPortals();
   if (PlatformDetection.isSnap) installSnapPortals();
   configureHttpOverrides();
