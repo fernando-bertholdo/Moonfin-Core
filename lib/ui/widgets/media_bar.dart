@@ -6,7 +6,7 @@ import 'package:moonfin/ui/widgets/top_toolbar.dart';
 import 'offline_aware_image.dart';
 import 'mediabar/f_hero_info.dart';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
