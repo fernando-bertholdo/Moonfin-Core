@@ -1749,13 +1749,14 @@ class _ContentRowsState extends State<_ContentRows>
     await Future<void>.delayed(const Duration(seconds: 14));
     if (!mounted || !_scrollController.hasClients) return;
     HomeBench.line({'start': true, 'rows': widget.viewModel.rows.length});
-    for (var i = 0; i < 5 && mounted; i++) {
+    final n = HomeBench.cycles;
+    for (var i = 0; i < n && mounted; i++) {
       await wheel('wheel-down', 18, () => _scrollController.offset >= 520);
       await rest(2200);
       await wheel('wheel-up', -18, () => _scrollController.offset <= 0);
       await rest(3000);
     }
-    for (var i = 0; i < 5 && mounted; i++) {
+    for (var i = 0; i < n && mounted; i++) {
       _mediaBarFocusNode.requestFocus();
       await rest(1500);
       HomeBench.phase = 'key-down';

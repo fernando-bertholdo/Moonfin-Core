@@ -31,6 +31,12 @@ class HomeBench {
 
   /// Bench-only switch to leave one suspect out of a run
   /// (`MOONFIN_BENCH_OFF=fade,island,...`). Always false outside the bench.
+  /// How many times each move is repeated (`MOONFIN_BENCH_N`, default 5).
+  static int get cycles => int.tryParse(
+        kIsWeb ? '' : (Platform.environment['MOONFIN_BENCH_N'] ?? ''),
+      ) ??
+      5;
+
   static bool off(String what) => enabled && _off.split(',').contains(what);
 
   static String phase = 'idle';
