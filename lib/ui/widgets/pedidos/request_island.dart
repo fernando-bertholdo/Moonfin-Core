@@ -1021,7 +1021,8 @@ class _TimelineEntry extends StatelessWidget {
               ],
             ],
           ),
-        if (r.detail != null) ...[
+        // Once ready, the line beside Assistir already says how the subtitle is.
+        if (r.detail != null && !ready) ...[
           const SizedBox(height: 12),
           Text(
             r.detail!,
