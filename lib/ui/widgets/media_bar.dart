@@ -3368,6 +3368,7 @@ class _MediaBarState extends State<MediaBar>
           top: 2,
           bottom: -2,
           child: ImageFiltered(
+            enabled: !HomeBench.off('barblur'),
             imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
             child: ColorFiltered(
               colorFilter: ColorFilter.mode(

@@ -14,6 +14,7 @@ import '../../../data/repositories/seerr_repository.dart';
 import '../../../data/services/pedidos/request_progress.dart';
 import '../../navigation/app_router.dart';
 import '../../navigation/destinations.dart';
+import '../../../util/home_bench.dart';
 import '../floating_notification.dart';
 import 'request_summary.dart';
 
@@ -609,6 +610,7 @@ class _HangingGlass extends StatelessWidget {
         child: ClipRRect(
           borderRadius: radius,
           child: BackdropFilter(
+            enabled: !HomeBench.off('island'),
             filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
             child: Container(
               decoration: BoxDecoration(

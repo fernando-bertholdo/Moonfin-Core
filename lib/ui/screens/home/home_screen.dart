@@ -5821,7 +5821,9 @@ class _ContentRowsState extends State<_ContentRows>
                         valueListenable: _mediaBarVisibleNotifier,
                         builder: (context, mediaBarVisible, _) {
                           return AnimatedOpacity(
-                            duration: _mediaBarFadeDuration,
+                            duration: HomeBench.off('fade')
+                                ? Duration.zero
+                                : _mediaBarFadeDuration,
                             curve: Curves.easeInOutCubic,
                             opacity: mediaBarVisible ? 1.0 : 0.0,
                             child: IgnorePointer(
