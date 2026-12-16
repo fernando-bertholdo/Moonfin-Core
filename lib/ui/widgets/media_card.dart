@@ -13,6 +13,7 @@ import '../../util/focus/dpad_keys.dart';
 import '../../util/focus/key_event_utils.dart';
 import '../../util/item_watch_state.dart';
 import '../../util/focus/scroll_utils.dart';
+import '../../util/focus/input_mode_tracker.dart';
 import 'anime_marker_badge.dart';
 import 'bounded_network_image.dart';
 import 'focus/glass_focus_halo.dart';
@@ -113,6 +114,11 @@ class MediaCard extends StatefulWidget {
   final VoidCallback? onFocus;
   final VoidCallback? onFocusLost;
   final VoidCallback? onHoverStart;
+
+  /// Fork (Home F): while the arrow keys hold a pick
+  /// ([InputModeTracker.keyboardChoiceHeld]), the card under a resting mouse
+  /// draws no border or scrolling title, so only the picked card looks picked.
+  final bool hoverYieldsToKeyboard;
   final VoidCallback? onHoverEnd;
   final VoidCallback? onLongPress;
   final bool isFavorite;
@@ -195,6 +201,7 @@ class MediaCard extends StatefulWidget {
     this.onFocus,
     this.onFocusLost,
     this.onHoverStart,
+    this.hoverYieldsToKeyboard = false,
     this.onHoverEnd,
     this.onLongPress,
     this.isFavorite = false,
@@ -318,11 +325,31 @@ class _MediaCardState extends State<MediaCard> with FocusStateMixin {
   void initState() {
     super.initState();
     _addFocusListener();
+    if (widget.hoverYieldsToKeyboard) {
+      InputModeTracker.keyboardChoiceHeld.addListener(_onKeyboardHoldChanged);
+    }
   }
+
+  void _onKeyboardHoldChanged() {
+    if (mounted && hovered) setState(() {});
+  }
+
+  bool get _shownHover =>
+      hovered &&
+      !(widget.hoverYieldsToKeyboard &&
+          InputModeTracker.keyboardChoiceHeld.value);
 
   @override
   void didUpdateWidget(covariant MediaCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.hoverYieldsToKeyboard != widget.hoverYieldsToKeyboard) {
+      if (widget.hoverYieldsToKeyboard) {
+        InputModeTracker.keyboardChoiceHeld.addListener(_onKeyboardHoldChanged);
+      } else {
+        InputModeTracker.keyboardChoiceHeld
+            .removeListener(_onKeyboardHoldChanged);
+      }
+    }
     if (oldWidget.focusNode != widget.focusNode) {
       _removeFocusListener(oldWidget.focusNode);
       _addFocusListener();
@@ -331,6 +358,7 @@ class _MediaCardState extends State<MediaCard> with FocusStateMixin {
 
   @override
   void dispose() {
+    InputModeTracker.keyboardChoiceHeld.removeListener(_onKeyboardHoldChanged);
     _removeFocusListener(widget.focusNode);
     _selectKeyHandler.dispose();
     super.dispose();
@@ -435,11 +463,12 @@ class _MediaCardState extends State<MediaCard> with FocusStateMixin {
     final subtitleLineHeight = lineHeight(subtitleStyle);
     final labelGap = classic ? tvPx(16) : MediaCard._labelGap;
     final externallyDriven = widget.externalIsFocused != null;
+    final shownHover = _shownHover;
     final hasNodeFocus = widget.focusNode?.hasFocus ?? false;
     final effectiveFocused = externallyDriven
-        ? (widget.externalIsFocused! || hovered)
+        ? (widget.externalIsFocused! || shownHover)
         : (focused || hasNodeFocus);
-    final showMarquee = hovered || effectiveFocused;
+    final showMarquee = shownHover || effectiveFocused;
     final cardActive =
         widget.cardFocusExpansion &&
         (externallyDriven ? effectiveFocused : showFocusBorder);
@@ -488,7 +517,7 @@ class _MediaCardState extends State<MediaCard> with FocusStateMixin {
                       playedPercentage: widget.playedPercentage,
                       watchedBehavior: widget.watchedBehavior,
                       focused: effectiveFocused,
-                      hovered: hovered,
+                      hovered: shownHover,
                       focusColor: widget.focusColor,
                       suppressFocusBorder: widget.suppressImageFocusBorder,
                       suppressFocusGlow: widget.suppressFocusGlow,

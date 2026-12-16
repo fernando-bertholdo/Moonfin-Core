@@ -1397,6 +1397,17 @@ class _ContentRowsState extends State<_ContentRows>
 
   /// Fork (Home F): Home pressed again brings the rows back to the top. Home
   /// built off screen (another route on top) waits for its next start.
+  /// Fork (Home F): a key press takes the pick back from a resting mouse, so
+  /// the card under the pointer stops reading as highlighted.
+  void _onKeyboardChoiceHeld() {
+    if (!InputModeTracker.keyboardChoiceHeld.value || !_peekCardsEnabled()) {
+      return;
+    }
+    if (_v2Expansion.hoveredKey.value != null) {
+      _v2Expansion.hoveredKey.value = null;
+    }
+  }
+
   void _onScrollTopRequested() {
     if (!mounted || !_scrollController.hasClients) return;
     if (ModalRoute.of(context)?.isCurrent == false) return;
@@ -1427,6 +1438,7 @@ class _ContentRowsState extends State<_ContentRows>
     _scrollController.addListener(_onScroll);
     _scrollController.addListener(_closePeekDrawerOnScroll);
     homeScrollTopBus.addListener(_onScrollTopRequested);
+    InputModeTracker.keyboardChoiceHeld.addListener(_onKeyboardChoiceHeld);
     if (homeScrollTopBus.consume()) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scrollController.hasClients) {
@@ -1623,6 +1635,7 @@ class _ContentRowsState extends State<_ContentRows>
   @override
   void dispose() {
     homeScrollTopBus.removeListener(_onScrollTopRequested);
+    InputModeTracker.keyboardChoiceHeld.removeListener(_onKeyboardChoiceHeld);
     _focusedGame.dispose();
     _screensaver.setHomePreviewActive(false);
     HardwareKeyboard.instance.removeHandler(_handleGlobalHardwareKey);
@@ -7264,6 +7277,7 @@ class _ContentRowsState extends State<_ContentRows>
                             ? false
                             : cardExpansion && !showPreviewVideo,
                         externalIsFocused: v2Highlighted,
+                        hoverYieldsToKeyboard: _peekCardsEnabled(),
                         suppressImageFocusBorder: showPreviewVideo,
                         suppressFocusGlow: suppressFocusGlow,
                         onHoverStart: () {
