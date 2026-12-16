@@ -1,7 +1,7 @@
 // Fork only. Follows requests through the homelab in the app's own pieces: a
-// slot in the clock's capsule, a poster row on Home, a button and a status
-// chip on the title's page, and an alert that drops from the capsule at every
-// step.
+// slot in the clock's capsule, a button and a status chip on the title's page,
+// and an alert that drops from the capsule at every step. Several requests
+// share the capsule (stacked rings under a count) and one alert per burst.
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -15,7 +15,7 @@ import '../../../data/services/pedidos/request_progress.dart';
 import '../../navigation/app_router.dart';
 import '../../navigation/destinations.dart';
 import '../floating_notification.dart';
-import '../media_card.dart';
+import 'request_summary.dart';
 
 RequestProgressService? _service;
 
@@ -26,7 +26,7 @@ RequestProgressService get requestProgress {
   if (existing != null) return existing;
   final s = RequestProgressService();
   _service = s;
-  s.events.listen(_alert);
+  s.events.listen(_gather);
   return s;
 }
 
@@ -148,6 +148,76 @@ void _closeAlert() {
   _alertEntry = null;
 }
 
+/// News landing this close together shares one alert.
+const _gatherFor = Duration(milliseconds: 2500);
+final _gathered = <RequestProgressEvent>[];
+Timer? _gatherTimer;
+
+void _gather(RequestProgressEvent e) {
+  _gathered.add(e);
+  _gatherTimer?.cancel();
+  _gatherTimer = Timer(_gatherFor, () {
+    final burst = List.of(_gathered);
+    _gathered.clear();
+    final group = groupedRequestAlert(burst, requestTitle);
+    if (group == null) {
+      _alert(burst.last);
+    } else {
+      _alertGroup(burst, group);
+    }
+  });
+}
+
+/// Several requests at once: one alert with the newest poster and a count,
+/// whose button opens the list.
+void _alertGroup(
+  List<RequestProgressEvent> burst,
+  ({String headline, String body, bool allReady}) group,
+) {
+  final context = appRouter.routerDelegate.navigatorKey.currentContext;
+  if (context == null || !context.mounted) return;
+  final ids = <String>{};
+  final requests = [
+    for (final e in burst.reversed)
+      if (ids.add(e.request.id)) e.request,
+  ];
+  final duration = Duration(seconds: group.allReady ? 20 : 8);
+  void openList() {
+    final ctx = appRouter.routerDelegate.navigatorKey.currentContext;
+    if (ctx != null) showRequestTimeline(ctx);
+  }
+
+  if (requestIslandLink.leader == null) {
+    FloatingNotification.show(
+      context,
+      group.headline,
+      group.body,
+      openList,
+      icon: group.allReady
+          ? Icons.check_circle_outline
+          : Icons.downloading_outlined,
+      duration: duration,
+      actions: [('Ver pedidos', openList)],
+    );
+    return;
+  }
+  final overlay = appRouter.routerDelegate.navigatorKey.currentState?.overlay;
+  if (overlay == null) return;
+  _closeAlert();
+  _alertEntry = OverlayEntry(
+    builder: (_) => _IslandAlert(
+      request: requests.first,
+      more: requests.length - 1,
+      headline: group.headline,
+      body: group.body,
+      ready: false,
+      onClose: _closeAlert,
+    ),
+  );
+  overlay.insert(_alertEntry!);
+  _alertTimer = Timer(duration, _closeAlert);
+}
+
 void _alert(RequestProgressEvent e) {
   final context = appRouter.routerDelegate.navigatorKey.currentContext;
   if (context == null || !context.mounted) return;
@@ -166,7 +236,8 @@ void _alert(RequestProgressEvent e) {
         : 'Já dá para assistir. A legenda em português chega em seguida.';
   } else {
     final step = requestStepOf(r);
-    headline = '$title: ${r.text.isEmpty ? 'pedido atualizado' : r.text.toLowerCase()}';
+    headline =
+        '$title: ${r.text.isEmpty ? 'pedido atualizado' : r.text.toLowerCase()}';
     body = [
       if (step != null) 'Etapa $step',
       if (r.detail != null) r.detail!,
@@ -316,7 +387,10 @@ class _Listen extends StatefulWidget {
 }
 
 class _ListenState extends State<_Listen> {
-  late final Listenable _both = Listenable.merge([requestProgress, _artVersion]);
+  late final Listenable _both = Listenable.merge([
+    requestProgress,
+    _artVersion,
+  ]);
 
   @override
   void initState() {
@@ -335,7 +409,10 @@ class _ListenState extends State<_Listen> {
 // The clock's capsule.
 
 /// The request part of the clock's capsule: ring, title and step, then a thin
-/// divider before the clock. Takes no room when nothing is on its way.
+/// divider before the clock. Several requests stack their rings under a count
+/// ("3 a caminho"). Once the capsule is back to just the clock, finished
+/// requests from the last day still sit behind a small dot. Click opens the
+/// list. Takes no room when there is nothing to show.
 class RequestIslandSlot extends StatelessWidget {
   /// Draws the divider that separates it from the clock.
   final bool divider;
@@ -348,77 +425,145 @@ class RequestIslandSlot extends StatelessWidget {
       builder: (context, s) {
         final list = s.visibleInCapsule;
         final lead = list.isEmpty ? null : list.first;
+        final summary = requestsSummary(list, requestTitle);
+        final allReady =
+            lead != null && list.every((r) => r.stage == RequestStage.ready);
+        final Widget child;
+        if (lead == null) {
+          child = s.visible.isEmpty
+              ? const SizedBox(height: 1)
+              : _tappable(
+                  context,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: requestStageColor(RequestStage.ready),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      SizedBox(width: divider ? 14 : 4),
+                    ],
+                  ),
+                );
+        } else {
+          final line = summary?.line ?? _slotLine(lead);
+          child = _tappable(
+            context,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _RingStack(requests: list),
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        summary?.title ?? requestTitle(lead),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.15,
+                        ),
+                      ),
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        child: Text(
+                          line,
+                          key: ValueKey(line),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: allReady ? _kOkText : Colors.white70,
+                            fontSize: 12,
+                            height: 1.2,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (divider)
+                  Container(
+                    width: 1,
+                    height: 26,
+                    margin: const EdgeInsets.only(left: 14, right: 14),
+                    color: Colors.white.withValues(alpha: .18),
+                  ),
+              ],
+            ),
+          );
+        }
         return AnimatedSize(
           duration: const Duration(milliseconds: 420),
           curve: Curves.easeOutCubic,
           alignment: Alignment.centerRight,
-          child: lead == null
-              ? const SizedBox(height: 1)
-              : MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => showRequestTimeline(context),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        RequestProgressRing(
-                          request: lead,
-                          size: 34,
-                          showPoster: true,
-                        ),
-                        const SizedBox(width: 10),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 200),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                list.length > 1
-                                    ? '${requestTitle(lead)} +${list.length - 1}'
-                                    : requestTitle(lead),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                  height: 1.15,
-                                ),
-                              ),
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 300),
-                                child: Text(
-                                  _slotLine(lead),
-                                  key: ValueKey(_slotLine(lead)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: lead.stage == RequestStage.ready
-                                        ? _kOkText
-                                        : Colors.white70,
-                                    fontSize: 12,
-                                    height: 1.2,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (divider)
-                          Container(
-                            width: 1,
-                            height: 26,
-                            margin: const EdgeInsets.only(left: 14, right: 14),
-                            color: Colors.white.withValues(alpha: .18),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+          child: child,
         );
       },
+    );
+  }
+
+  Widget _tappable(BuildContext context, Widget child) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => showRequestTimeline(context),
+      child: child,
+    ),
+  );
+}
+
+/// Up to three rings, the newest on top, each tucked under the one before.
+class _RingStack extends StatelessWidget {
+  final List<RequestProgress> requests;
+
+  const _RingStack({required this.requests});
+
+  static const _size = 34.0;
+  static const _step = 20.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = requests.take(3).toList();
+    if (shown.length == 1) {
+      return RequestProgressRing(
+        request: shown.first,
+        size: _size,
+        showPoster: true,
+      );
+    }
+    return SizedBox(
+      width: _size + _step * (shown.length - 1),
+      height: _size,
+      child: Stack(
+        children: [
+          for (var i = shown.length - 1; i >= 0; i--)
+            Positioned(
+              left: _step * i,
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0xFF1C1C20),
+                ),
+                child: RequestProgressRing(
+                  request: shown[i],
+                  size: _size,
+                  showPoster: true,
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -431,7 +576,11 @@ String _slotLine(RequestProgress r) {
   return step == null ? r.text : '$base · $step$pct';
 }
 
-bool get hasVisibleRequests => requestProgress.visibleInCapsule.isNotEmpty;
+/// Something for the capsule to show: requests in view, or finished ones from
+/// the last day behind the dot.
+bool get hasVisibleRequests =>
+    requestProgress.visibleInCapsule.isNotEmpty ||
+    requestProgress.visible.isNotEmpty;
 
 /// Glass that hangs from the capsule.
 class _HangingGlass extends StatelessWidget {
@@ -478,6 +627,9 @@ class _HangingGlass extends StatelessWidget {
 
 class _IslandAlert extends StatefulWidget {
   final RequestProgress request;
+
+  /// Other requests in the same alert, counted on the poster.
+  final int more;
   final String headline;
   final String body;
   final bool ready;
@@ -485,6 +637,7 @@ class _IslandAlert extends StatefulWidget {
 
   const _IslandAlert({
     required this.request,
+    this.more = 0,
     required this.headline,
     required this.body,
     required this.ready,
@@ -533,23 +686,50 @@ class _IslandAlertState extends State<_IslandAlert>
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: SizedBox(
-                        width: 56,
-                        height: 84,
-                        child: poster == null
-                            ? ColoredBox(
-                                color: Colors.white10,
-                                child: Center(
-                                  child: RequestProgressRing(
-                                    request: r,
-                                    size: 30,
-                                  ),
+                    Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 56,
+                            height: 84,
+                            child: poster == null
+                                ? ColoredBox(
+                                    color: Colors.white10,
+                                    child: Center(
+                                      child: RequestProgressRing(
+                                        request: r,
+                                        size: 30,
+                                      ),
+                                    ),
+                                  )
+                                : Image.network(poster, fit: BoxFit.cover),
+                          ),
+                        ),
+                        if (widget.more > 0)
+                          Positioned(
+                            right: 4,
+                            bottom: 4,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: .75),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                '+${widget.more}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                              )
-                            : Image.network(poster, fit: BoxFit.cover),
-                      ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -582,6 +762,8 @@ class _IslandAlertState extends State<_IslandAlert>
                               _Pill(
                                 label: widget.ready
                                     ? 'Assistir agora'
+                                    : widget.more > 0
+                                    ? 'Ver pedidos'
                                     : 'Ver andamento',
                                 icon: widget.ready
                                     ? Icons.play_arrow_rounded
@@ -704,9 +886,10 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
     transitionBuilder: (context, a, _, child) => FadeTransition(
       opacity: a,
       child: ScaleTransition(
-        scale: Tween(begin: .96, end: 1.0).animate(
-          CurvedAnimation(parent: a, curve: Curves.easeOutCubic),
-        ),
+        scale: Tween(
+          begin: .96,
+          end: 1.0,
+        ).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)),
         alignment: Alignment.topRight,
         child: child,
       ),
@@ -918,196 +1101,11 @@ class _StepCell extends StatelessWidget {
             fontWeight: current ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
-        Text(
-          time,
-          style: const TextStyle(fontSize: 11, color: Colors.white54),
-        ),
+        Text(time, style: const TextStyle(fontSize: 11, color: Colors.white54)),
       ],
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Home.
-
-/// "A caminho" on Home: one poster per request still on its way, or just
-/// finished, drawn with the same card the other rows use. Takes no room when
-/// there is nothing to show.
-class RequestsOnTheWayRow extends StatelessWidget {
-  final double posterHeight;
-  final double labelInset;
-  final double headerTop;
-
-  const RequestsOnTheWayRow({
-    super.key,
-    this.posterHeight = 150,
-    this.labelInset = 16,
-    this.headerTop = 16,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return _Listen(
-      builder: (context, s) {
-        final list = s.visible;
-        final width = posterHeight * 2 / 3;
-        final theme = Theme.of(context).textTheme;
-        return AnimatedSize(
-          duration: const Duration(milliseconds: 500),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: list.isEmpty
-              ? const SizedBox(width: double.infinity)
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        labelInset,
-                        headerTop,
-                        8,
-                        8,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'A caminho',
-                            style: theme.titleMedium?.copyWith(
-                              color: AppColorScheme.onSurface,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Seus pedidos',
-                            style: theme.bodySmall?.copyWith(
-                              color: AppColorScheme.onSurface.withValues(
-                                alpha: .95,
-                              ),
-                              fontWeight: FontWeight.w600,
-                              shadows: const [
-                                Shadow(blurRadius: 4, color: Colors.black54),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      clipBehavior: Clip.none,
-                      padding: EdgeInsets.fromLTRB(labelInset, 6, labelInset, 6),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (final r in list)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 14),
-                              child: _RequestPoster(request: r, width: width),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-        );
-      },
-    );
-  }
-}
-
-class _RequestPoster extends StatelessWidget {
-  final RequestProgress request;
-  final double width;
-
-  const _RequestPoster({required this.request, required this.width});
-
-  @override
-  Widget build(BuildContext context) {
-    final r = request;
-    final ready = r.stage == RequestStage.ready;
-    final color = requestStageColor(r.stage);
-    final step = requestStepOf(r);
-    final ringSize = (width * .42).clamp(30.0, 56.0);
-    return MediaCard(
-      title: requestTitle(r),
-      subtitle: ready ? 'Pronto para assistir' : r.text,
-      imageUrl: requestPosterUrl(r),
-      width: width,
-      classicHomeLabel: true,
-      cardFocusExpansion: false,
-      overlayOccupiesTopLeft: true,
-      onTap: () => ready ? openRequest(r) : showRequestTimeline(context, tmdbId: r.tmdbId),
-      imageOverlays: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.black.withValues(alpha: .05),
-                    Colors.black.withValues(alpha: ready ? .25 : .55),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 6,
-          top: 6,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              ready ? 'PRONTO' : (step?.replaceAll(' de ', '/') ?? requestStageShort(r.stage).toUpperCase()),
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: .3,
-              ),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Center(
-              child: RequestProgressRing(request: r, size: ringSize),
-            ),
-          ),
-        ),
-        Positioned(
-          left: 6,
-          right: 6,
-          bottom: 6,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: r.overall),
-              duration: const Duration(milliseconds: 600),
-              builder: (context, v, _) => LinearProgressIndicator(
-                value: v,
-                minHeight: 4,
-                backgroundColor: Colors.white.withValues(alpha: .28),
-                color: color,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// A title's own page.
 
 /// The Seerr status chip, showing the request's step while the homelab has
 /// one for this title, and [fallback] otherwise.
@@ -1151,9 +1149,8 @@ class RequestStageChip extends StatelessWidget {
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(end: r.overall),
                   duration: const Duration(milliseconds: 600),
-                  builder: (context, v, _) => CustomPaint(
-                    painter: _RingPainter(v, Colors.white, 2.4),
-                  ),
+                  builder: (context, v, _) =>
+                      CustomPaint(painter: _RingPainter(v, Colors.white, 2.4)),
                 ),
               ),
               const SizedBox(width: 6),
@@ -1213,9 +1210,6 @@ class RequestProgressWatcher {
 /// poll.
 void requestProgressNudge() {
   unawaited(
-    Future<void>.delayed(
-      const Duration(seconds: 3),
-      requestProgress.refresh,
-    ),
+    Future<void>.delayed(const Duration(seconds: 3), requestProgress.refresh),
   );
 }
