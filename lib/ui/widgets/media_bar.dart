@@ -120,6 +120,9 @@ class MediaBar extends StatefulWidget {
   // How much of the bar's bottom a peeking home row covers. The Moonfin and
   // MakD layouts keep their art full height and lift their content above it.
   final double rowPeek;
+  /// Fork (Home F parallax): how far Home has scrolled. The F hero's art
+  /// trails the scroll and fades with it, so leaving the top has no step.
+  final ValueListenable<double>? scrollOffset;
   final Future<void> Function()? onNavigateDown;
   final VoidCallback? onNavigateUp;
   final VoidCallback? onNavigateLeft;
@@ -133,6 +136,7 @@ class MediaBar extends StatefulWidget {
     this.trailerPaused = false,
     this.height = 220,
     this.rowPeek = 0,
+    this.scrollOffset,
     this.onNavigateDown,
     this.onNavigateUp,
     this.onNavigateLeft,
@@ -2353,6 +2357,12 @@ class _MediaBarState extends State<MediaBar>
           child: Stack(
             fit: StackFit.expand,
             children: [
+              _FHeroParallax(
+                scrollOffset: widget.scrollOffset,
+                height: widget.height,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
               AnimatedOpacity(
                 opacity: hasVisibleTrailerVideo ? 0 : 1,
                 duration: const Duration(milliseconds: 250),
@@ -2394,6 +2404,9 @@ class _MediaBarState extends State<MediaBar>
                     ),
                   ),
                 ),
+                  ],
+                ),
+              ),
               if (currentItem != null)
                 ValueListenableBuilder<Set<String>>(
                   valueListenable: MediaBar.arrivedTmdbIds,
@@ -2403,7 +2416,11 @@ class _MediaBarState extends State<MediaBar>
                     // hero's last line on the first row's title. 80 leaves
                     // 40 between the buttons and that title.
                     bottom: widget.rowPeek + 80,
-                    child: MouseRegion(
+                    child: _FHeroScrollFade(
+                      scrollOffset: widget.scrollOffset,
+                      from: widget.height * 0.18,
+                      to: widget.height * 0.5,
+                      child: MouseRegion(
                       onEnter: (_) => _setPaused(true),
                       onExit: (_) => _setPaused(false),
                       child: AnimatedSwitcher(
@@ -2437,6 +2454,7 @@ class _MediaBarState extends State<MediaBar>
                           onMoreInfo: () => _navigateToItem(context, items),
                         ),
                       ),
+                    ),
                     ),
                   ),
                 ),
@@ -3783,6 +3801,79 @@ class _TheaterLoadingOverlay extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+double _smoothStep(double x, double a, double b) {
+  if (b <= a) return x >= b ? 1 : 0;
+  final t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+  return t * t * (3 - 2 * t);
+}
+
+/// Fork (Home F parallax): the hero's art sits in the list's first slot, so it
+/// already scrolls at full speed. Pushing it back down by part of the scroll
+/// makes it trail the rows, and it fades by how far the page has moved rather
+/// than on a timer, so the rows' backdrop takes over gradually.
+class _FHeroParallax extends StatelessWidget {
+  const _FHeroParallax({
+    required this.scrollOffset,
+    required this.height,
+    required this.child,
+  });
+
+  static const _trail = 0.55;
+
+  final ValueListenable<double>? scrollOffset;
+  final double height;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final offset = scrollOffset;
+    if (offset == null) return child;
+    return ValueListenableBuilder<double>(
+      valueListenable: offset,
+      child: child,
+      builder: (context, value, child) {
+        final s = value < 0 ? 0.0 : value;
+        final fade = 1 - _smoothStep(s, height * 0.12, height * 0.8);
+        return Transform.translate(
+          offset: Offset(0, s * _trail),
+          child: Opacity(opacity: fade, child: child),
+        );
+      },
+    );
+  }
+}
+
+/// Fork (Home F parallax): the words and buttons ride the scroll at full speed
+/// and fade out by position on the way, back in the same way going up.
+class _FHeroScrollFade extends StatelessWidget {
+  const _FHeroScrollFade({
+    required this.scrollOffset,
+    required this.from,
+    required this.to,
+    required this.child,
+  });
+
+  final ValueListenable<double>? scrollOffset;
+  final double from;
+  final double to;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final offset = scrollOffset;
+    if (offset == null) return child;
+    return ValueListenableBuilder<double>(
+      valueListenable: offset,
+      child: child,
+      builder: (context, value, child) => Opacity(
+        opacity: 1 - _smoothStep(value, from, to),
+        child: child,
       ),
     );
   }
