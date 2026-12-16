@@ -5596,6 +5596,10 @@ class _ContentRowsState extends State<_ContentRows>
         ? MediaQuery.sizeOf(context).height
         : MediaQuery.sizeOf(context).height - _rowPeekCover;
     final mediaBarRowPeek = mediaBarUnderRows ? _rowPeekCover : 0.0;
+    // Fork (Home F parallax): desktop F hero trails the scroll and fades by
+    // position, so leaving or reaching the top has no timed step.
+    final fHeroParallax =
+        !PlatformDetection.useMobileUi && MediaBar.fHeroTakesOver(prefs);
     // The peeking row steps aside with the navbar while a trailer fills the
     // screen.
     final rowsFadeForTrailer = mediaBarRowPeek > 0;
@@ -5763,10 +5767,21 @@ class _ContentRowsState extends State<_ContentRows>
                       return ValueListenableBuilder<bool>(
                         valueListenable: _mediaBarVisibleNotifier,
                         builder: (context, mediaBarVisible, _) {
-                          return AnimatedOpacity(
-                            duration: _mediaBarFadeDuration,
-                            curve: Curves.easeInOutCubic,
-                            opacity: mediaBarVisible ? 1.0 : 0.0,
+                          // Fork (Home F parallax): once the page has left
+                          // the top, the hero fades by scroll position inside
+                          // MediaBar, not on this timer. A hero hidden while
+                          // still at the top (sidebar focus) keeps the timer.
+                          return ValueListenableBuilder<bool>(
+                            valueListenable: widget.isScrolledToTopNotifier,
+                            builder: (context, atTop, child) => AnimatedOpacity(
+                              duration: _mediaBarFadeDuration,
+                              curve: Curves.easeInOutCubic,
+                              opacity:
+                                  mediaBarVisible || (fHeroParallax && !atTop)
+                                  ? 1.0
+                                  : 0.0,
+                              child: child,
+                            ),
                             child: IgnorePointer(
                               ignoring: !mediaBarVisible,
                               child: ValueListenableBuilder<bool>(
@@ -5852,6 +5867,10 @@ class _ContentRowsState extends State<_ContentRows>
                                                             .hasFocus,
                                                     height: mediaBarHeight,
                                                     rowPeek: mediaBarRowPeek,
+                                                    scrollOffset:
+                                                        fHeroParallax
+                                                        ? _scrollOffsetNotifier
+                                                        : null,
                                                     onNavigateDown:
                                                         _moveFocusFromMediaBarToRows,
                                                     onNavigateUp:
