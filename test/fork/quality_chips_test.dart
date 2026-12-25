@@ -62,4 +62,23 @@ void main() {
     expect(f.subtitles, 'Português, Inglês');
     expect(f.file, '18,0 GB · 21,4 Mb/s');
   });
+
+  test('named channel layout and subtitle order', () {
+    final source = {
+      'MediaStreams': [
+        {'Type': 'Video', 'Width': 3840, 'Height': 2160, 'VideoRangeType': 'DOVIWithHDR10Plus'},
+        {'Type': 'Audio', 'Codec': 'truehd', 'Channels': 8, 'ChannelLayout': '5.1.2', 'Language': 'eng'},
+        {'Type': 'Subtitle', 'Language': 'eng'},
+        {'Type': 'Subtitle', 'Language': 'bul', 'DisplayTitle': 'Bulgarian - SUBRIP'},
+        {'Type': 'Subtitle', 'Language': 'chi'},
+        {'Type': 'Subtitle', 'Language': 'cze'},
+        {'Type': 'Subtitle', 'Language': 'xyz', 'DisplayTitle': 'Klingon - SUBRIP'},
+        {'Type': 'Subtitle', 'Language': 'por'},
+      ],
+    };
+    expect(labels(qualityChipsForSource(source)), ['4K', 'Dolby Vision', '5.1.2']);
+    final f = VersionFacts.of(source);
+    expect(f.sound, 'Inglês · Dolby TrueHD · 5.1.2');
+    expect(f.subtitles, 'Português, Inglês, Búlgaro, Chinês, +2');
+  });
 }

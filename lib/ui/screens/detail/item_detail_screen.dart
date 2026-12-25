@@ -4277,6 +4277,11 @@ class _HeaderSection extends StatelessWidget {
           selectedMediaSource: selectedMediaSource,
           upcomingEpisode: viewModel.upcomingEpisode,
           seerrStatus: seerrStatus,
+          // Fork: the "About this version" block below carries them.
+          hideTechnical:
+              !isMobile &&
+              !viewModel.isSeerrOnly &&
+              item.mediaSources.isNotEmpty,
         ),
         // Fork: a title outside the library starts looking up its versions as
         // the page opens; the request sheet carries on with the same lookup.
@@ -4744,6 +4749,10 @@ class DetailMetadataRow extends StatelessWidget {
   /// Centers both lines on any screen, for a title block that's centered.
   final bool centered;
 
+  /// Fork: leaves the technical chips and size out, for a page that shows
+  /// them in its "About this version" block instead.
+  final bool hideTechnical;
+
   const DetailMetadataRow({
     required this.item,
     this.selectedMediaSource,
@@ -4752,6 +4761,7 @@ class DetailMetadataRow extends StatelessWidget {
     this.technicalOnly = false,
     this.extraBadges = const [],
     this.centered = false,
+    this.hideTechnical = false,
   });
 
   @override
@@ -4762,7 +4772,9 @@ class DetailMetadataRow extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final prefs = GetIt.instance<UserPreferences>();
 
-    final showTech = prefs.get(UserPreferences.detailShowTechnicalDetails);
+    final showTech =
+        !hideTechnical &&
+        prefs.get(UserPreferences.detailShowTechnicalDetails);
     final tech = showTech
         ? technicalDetailsFor(item, selectedMediaSource)
         : null;
