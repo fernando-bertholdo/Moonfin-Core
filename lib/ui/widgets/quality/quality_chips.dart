@@ -82,6 +82,12 @@ String? _soundLabel(Map<String, dynamic>? audio) {
       .toLowerCase();
   if (profile.contains('atmos')) return 'Atmos';
   if (profile.contains('dts:x') || profile.contains('dtsx')) return 'DTS:X';
+  final named = (audio['ChannelLayout'] as String?)?.trim() ?? '';
+  final m = RegExp(r'^(\d\.\d(?:\.\d)?)').firstMatch(named);
+  if (m != null) {
+    final layout = m.group(1)!;
+    return layout.startsWith('2.') || layout.startsWith('1.') ? null : layout;
+  }
   final channels = audio['Channels'];
   if (channels is int) {
     if (channels >= 8) return '7.1';
@@ -638,7 +644,62 @@ class _SearchingVersionsPillState extends State<SearchingVersionsPill>
   }
 }
 
+/// "Bulgarian - SUBRIP" → "Bulgarian".
+String? _plainLanguage(String? displayTitle) {
+  if (displayTitle == null) return null;
+  final head = displayTitle.split(RegExp(r' - | \(')).first.trim();
+  return head.isEmpty ? null : head;
+}
+
+const _moreLanguages = {
+  'bul': ('Búlgaro', 'Bulgarian'),
+  'cze': ('Tcheco', 'Czech'),
+  'ces': ('Tcheco', 'Czech'),
+  'dan': ('Dinamarquês', 'Danish'),
+  'dut': ('Holandês', 'Dutch'),
+  'nld': ('Holandês', 'Dutch'),
+  'fin': ('Finlandês', 'Finnish'),
+  'gre': ('Grego', 'Greek'),
+  'ell': ('Grego', 'Greek'),
+  'heb': ('Hebraico', 'Hebrew'),
+  'hin': ('Hindi', 'Hindi'),
+  'hun': ('Húngaro', 'Hungarian'),
+  'ind': ('Indonésio', 'Indonesian'),
+  'nor': ('Norueguês', 'Norwegian'),
+  'nob': ('Norueguês', 'Norwegian'),
+  'pol': ('Polonês', 'Polish'),
+  'rum': ('Romeno', 'Romanian'),
+  'ron': ('Romeno', 'Romanian'),
+  'rus': ('Russo', 'Russian'),
+  'swe': ('Sueco', 'Swedish'),
+  'tha': ('Tailandês', 'Thai'),
+  'tur': ('Turco', 'Turkish'),
+  'ukr': ('Ucraniano', 'Ukrainian'),
+  'vie': ('Vietnamita', 'Vietnamese'),
+  'ara': ('Árabe', 'Arabic'),
+  'hrv': ('Croata', 'Croatian'),
+  'slv': ('Esloveno', 'Slovenian'),
+  'slo': ('Eslovaco', 'Slovak'),
+  'slk': ('Eslovaco', 'Slovak'),
+  'est': ('Estoniano', 'Estonian'),
+  'lav': ('Letão', 'Latvian'),
+  'lit': ('Lituano', 'Lithuanian'),
+  'may': ('Malaio', 'Malay'),
+  'msa': ('Malaio', 'Malay'),
+  'cat': ('Catalão', 'Catalan'),
+  'ice': ('Islandês', 'Icelandic'),
+  'isl': ('Islandês', 'Icelandic'),
+  'srp': ('Sérvio', 'Serbian'),
+  'fil': ('Filipino', 'Filipino'),
+  'tam': ('Tâmil', 'Tamil'),
+  'tel': ('Telugo', 'Telugu'),
+  'per': ('Persa', 'Persian'),
+  'fas': ('Persa', 'Persian'),
+};
+
 String _languageName(String? code, String? fallback, {required bool pt}) {
+  final more = _moreLanguages[code?.toLowerCase()];
+  if (more != null) return pt ? more.$1 : more.$2;
   if (!pt) {
     const en = {
       'por': 'Portuguese',
@@ -734,7 +795,11 @@ class VersionFacts {
         _ => codec.toUpperCase(),
       };
       final channels = audio['Channels'];
-      final layout = channels is int
+      final named = (audio['ChannelLayout'] as String?)?.trim();
+      final layout =
+          named != null && named.isNotEmpty && RegExp(r'^\d').hasMatch(named)
+          ? named.replaceAll('(side)', '').trim()
+          : channels is int
           ? (channels >= 8
                 ? '7.1'
                 : channels >= 6
@@ -758,11 +823,17 @@ class VersionFacts {
     for (final s in streams.where((s) => s['Type'] == 'Subtitle')) {
       final name = _languageName(
         s['Language'] as String?,
-        s['DisplayTitle'] as String?,
+        _plainLanguage(s['DisplayTitle'] as String?),
         pt: pt,
       );
       if (name.isNotEmpty) subs.add(name);
     }
+    // Portuguese first, since it is the one the family looks for.
+    final portuguese = pt ? 'Português' : 'Portuguese';
+    final ordered = [
+      if (subs.contains(portuguese)) portuguese,
+      ...subs.where((n) => n != portuguese),
+    ];
     final size = source?['Size'];
     final bitrate = source?['Bitrate'];
     String? file;
@@ -778,7 +849,12 @@ class VersionFacts {
     return VersionFacts(
       picture: picture == null || picture.isEmpty ? null : picture,
       sound: sound,
-      subtitles: subs.isEmpty ? null : subs.take(4).join(', '),
+      subtitles: ordered.isEmpty
+          ? null
+          : [
+              ...ordered.take(4),
+              if (ordered.length > 4) '+${ordered.length - 4}',
+            ].join(', '),
       file: file,
     );
   }
