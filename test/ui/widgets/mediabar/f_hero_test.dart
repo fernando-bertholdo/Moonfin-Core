@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
 import 'package:jellyfin_preference/jellyfin_preference.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:moonfin/data/models/home_row.dart';
@@ -12,6 +14,8 @@ import 'package:moonfin/data/viewmodels/media_bar_view_model.dart';
 import 'package:moonfin/l10n/app_localizations.dart';
 import 'package:moonfin/preference/preference_constants.dart';
 import 'package:moonfin/preference/user_preferences.dart';
+import 'package:moonfin/ui/navigation/app_router.dart';
+import 'package:moonfin/ui/navigation/destinations.dart';
 import 'package:moonfin/ui/screens/home/home_row_card_image.dart';
 import 'package:moonfin/ui/screensaver/screensaver_controller.dart';
 import 'package:moonfin/ui/widgets/media_bar.dart';
@@ -165,49 +169,242 @@ void main() {
     expect(effectiveHomeRowsStyle(prefs), HomeRowsStyle.carousel);
   });
 
-  testWidgets('one dot per title, the current one a bar', (tester) async {
+  FHeroDots dots(WidgetTester tester) =>
+      tester.widget<FHeroDots>(find.byType(FHeroDots));
+  FHeroStop? stop(WidgetTester tester) =>
+      tester.widget<FHeroInfo>(find.byType(FHeroInfo)).stop;
+
+  testWidgets('one dot per title, the current one with the ring', (
+    tester,
+  ) async {
     await pumpBar(tester);
-    final dots = tester.widget<FHeroDots>(find.byType(FHeroDots));
-    expect(dots.count, 2);
-    expect(dots.active, 0);
+    expect(dots(tester).count, 2);
+    expect(dots(tester).active, 0);
     await unmount(tester);
   });
 
-  testWidgets('the bar fills with the title\'s turn and holds when paused', (
+  /// The bar with the keyboard on it, and the places it opened.
+  Future<List<String>> pumpFocusedBar(
+    WidgetTester tester, {
+    VoidCallback? onNavigateLeft,
+  }) async {
+    tester.view.physicalSize = const Size(1512, 954);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final opened = <String>[];
+    final node = FocusNode();
+    addTearDown(node.dispose);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Scaffold(
+            body: MediaBar(
+              viewModel: _ViewModel(),
+              prefs: prefs,
+              height: 954,
+              focusNode: node,
+              onNavigateLeft: onNavigateLeft,
+            ),
+          ),
+        ),
+      ],
+      onException: (_, state, _) => opened.add(state.uri.toString()),
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: const [Locale('en')],
+        routerConfig: router,
+      ),
+    );
+    await tester.pump();
+    node.requestFocus();
+    await tester.pump();
+    await tester.pump();
+    return opened;
+  }
+
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pump(const Duration(milliseconds: 600));
+  }
+
+  testWidgets('Right walks the buttons, then the titles, and stays there', (
+    tester,
+  ) async {
+    await pumpFocusedBar(tester);
+    expect(stop(tester), FHeroStop.play);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(stop(tester), FHeroStop.info);
+    expect(dots(tester).active, 0);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(stop(tester), FHeroStop.dots);
+    expect(dots(tester).active, 0);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(stop(tester), FHeroStop.dots);
+    expect(dots(tester).active, 1);
+    expect(find.text('2 of 2'), findsOneWidget);
+    // The last title is the end of the line.
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(stop(tester), FHeroStop.dots);
+    expect(dots(tester).active, 1);
+    await unmount(tester);
+  });
+
+  testWidgets('Left comes back the same way and then leaves the hero', (
+    tester,
+  ) async {
+    var left = 0;
+    await pumpFocusedBar(tester, onNavigateLeft: () => left++);
+    for (var i = 0; i < 3; i++) {
+      await press(tester, LogicalKeyboardKey.arrowRight);
+    }
+    expect(dots(tester).active, 1);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(dots(tester).active, 0);
+    expect(stop(tester), FHeroStop.dots);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(stop(tester), FHeroStop.info);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(stop(tester), FHeroStop.play);
+    expect(left, 0);
+    await press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(left, 1);
+    await unmount(tester);
+  });
+
+  testWidgets('Enter on the dots goes to Watch of the title chosen', (
+    tester,
+  ) async {
+    final opened = await pumpFocusedBar(tester);
+    for (var i = 0; i < 3; i++) {
+      await press(tester, LogicalKeyboardKey.arrowRight);
+    }
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(opened, isEmpty);
+    expect(stop(tester), FHeroStop.play);
+    expect(dots(tester).active, 1);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(opened, hasLength(1));
+    expect(opened.single, contains('/b'));
+    expect(opened.single, contains('autoPlay=true'));
+    await unmount(tester);
+  });
+
+  testWidgets('Enter on More info opens the page without playing', (
+    tester,
+  ) async {
+    final opened = await pumpFocusedBar(tester);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(opened, hasLength(1));
+    expect(opened.single, contains('/a'));
+    expect(opened.single, isNot(contains('autoPlay=true')));
+    await unmount(tester);
+  });
+
+  testWidgets('a key holds the title for a while, then the count returns', (
+    tester,
+  ) async {
+    await prefs.set(UserPreferences.mediaBarAutoAdvance, true);
+    await prefs.set(UserPreferences.mediaBarIntervalMs, 10000);
+    // A trailer on its way would keep the title in place longer.
+    await prefs.set(UserPreferences.mediaBarTrailerPreview, false);
+    // The bar only moves on by itself while the app is on Home.
+    await appRouter.routerDelegate.setNewRoutePath(
+      appRouter.configuration.findMatch(Uri.parse(Destinations.home)),
+    );
+    await pumpFocusedBar(tester);
+    expect(dots(tester).held, isFalse);
+    await press(tester, LogicalKeyboardKey.arrowRight);
+    expect(dots(tester).held, isTrue);
+    await tester.pump(const Duration(seconds: 15));
+    expect(dots(tester).active, 0);
+    expect(dots(tester).held, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(dots(tester).held, isFalse);
+    expect(dots(tester).active, 0);
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(dots(tester).active, 1);
+    await unmount(tester);
+  });
+
+  FHeroDotsState ring(WidgetTester tester) =>
+      tester.state<FHeroDotsState>(find.byType(FHeroDots));
+
+  Future<void> pumpDots(
+    WidgetTester tester, {
+    int active = 2,
+    bool held = false,
+    double? Function()? progress,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: Center(
+        child: FHeroDots(
+          count: 6,
+          active: active,
+          held: held,
+          progress: progress,
+        ),
+      ),
+    ),
+  );
+
+  testWidgets('the ring closes with the title\'s turn and holds when paused', (
     tester,
   ) async {
     double? progress = 0.25;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Center(
-          child: FHeroDots(count: 6, active: 2, progress: () => progress),
-        ),
-      ),
-    );
+    await pumpDots(tester, progress: () => progress);
     await tester.pump(const Duration(milliseconds: 20));
-    FractionallySizedBox fill() =>
-        tester.widget<FractionallySizedBox>(find.byType(FractionallySizedBox));
-    expect(fill().widthFactor, closeTo(0.25, 0.01));
+    expect(ring(tester).ring, closeTo(0.25, 0.01));
     progress = 0.8;
     await tester.pump(const Duration(milliseconds: 100));
-    expect(fill().widthFactor, closeTo(0.8, 0.01));
+    expect(ring(tester).ring, closeTo(0.8, 0.01));
     progress = null;
     await tester.pump(const Duration(milliseconds: 100));
-    expect(fill().widthFactor, closeTo(0.8, 0.01));
+    expect(ring(tester).ring, closeTo(0.8, 0.01));
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('the bar asks for no frames between its steps or while held', (
+  testWidgets('the ring glides whole to the next dot and starts over', (
+    tester,
+  ) async {
+    var progress = 0.5;
+    await pumpDots(tester, progress: () => progress);
+    await tester.pump(const Duration(milliseconds: 20));
+    progress = 0;
+    await pumpDots(tester, active: 3, progress: () => progress);
+    // It leaves from what was on screen, with no jump in place or in fill.
+    expect(ring(tester).position, closeTo(2, 0.01));
+    expect(ring(tester).ring, closeTo(0.5, 0.01));
+    await tester.pump(const Duration(milliseconds: 230));
+    expect(ring(tester).position, closeTo(2.5, 0.05));
+    expect(ring(tester).ring, 1);
+    await tester.pump(const Duration(milliseconds: 240));
+    await tester.pumpAndSettle();
+    expect(ring(tester).position, 3);
+    expect(ring(tester).ring, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a held ring stays whole', (tester) async {
+    await pumpDots(tester, held: true);
+    expect(ring(tester).ring, 1);
+    await pumpDots(tester, active: 3, held: true);
+    await tester.pumpAndSettle();
+    expect(ring(tester).ring, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the ring asks for no frames between its steps or while held', (
     tester,
   ) async {
     double? progress = 0.25;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Center(
-          child: FHeroDots(count: 6, active: 2, progress: () => progress),
-        ),
-      ),
-    );
+    await pumpDots(tester, progress: () => progress);
     await tester.pumpAndSettle();
     // A vsync ticker would keep a frame scheduled at all times.
     await tester.pump(const Duration(milliseconds: 10));

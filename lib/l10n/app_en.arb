@@ -18780,6 +18780,8 @@
   "@homeHeroArrivedFrom": {"description": "Home hero text"},
   "homeHeroFeatured": "Featured",
   "@homeHeroFeatured": {"description": "Home hero text"},
+  "homeHeroPosition": "{current} of {total}",
+  "@homeHeroPosition": {"description": "Place in the run of featured titles, beside the dots", "placeholders": {"current": {"type": "int"}, "total": {"type": "int"}}},
   "homeHeroMoreInfo": "More info",
   "@homeHeroMoreInfo": {"description": "Hero button that opens the title page"},
   "myListTitlesCount": "{count} titles",

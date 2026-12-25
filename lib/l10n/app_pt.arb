@@ -9471,6 +9471,7 @@
   "homeHeroArrived": "Chegou",
   "homeHeroArrivedFrom": "da sua lista, desde a sua última visita",
   "homeHeroFeatured": "Em destaque",
+  "homeHeroPosition": "{current} de {total}",
   "homeHeroMoreInfo": "Mais informações",
   "myListTitlesCount": "{count} títulos",
   "myListFilterAll": "Todos",

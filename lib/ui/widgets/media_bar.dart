@@ -120,6 +120,7 @@ class MediaBar extends StatefulWidget {
   // How much of the bar's bottom a peeking home row covers. The Moonfin and
   // MakD layouts keep their art full height and lift their content above it.
   final double rowPeek;
+
   /// Fork (Home F parallax): how far Home has scrolled. The F hero's art
   /// trails the scroll and fades with it, so leaving the top has no step.
   final ValueListenable<double>? scrollOffset;
@@ -406,6 +407,7 @@ class _MediaBarState extends State<MediaBar>
     _publishTrailerImmersive(false);
     _audioArbiter.unregister(this);
     _autoAdvanceTimer?.cancel();
+    _heroTakeOverTimer?.cancel();
     _trailerRevealTimer?.cancel();
     _trailerPrepareTimer?.cancel();
     _mainPlaybackInactiveTimer?.cancel();
@@ -826,6 +828,118 @@ class _MediaBarState extends State<MediaBar>
     _autoAdvanceTimer?.cancel();
   }
 
+  /// Fork (Home F): how long the hero stands still after the person moves
+  /// around in it, so a title never changes under their hands.
+  static const _heroTakeOver = Duration(seconds: 20);
+  Timer? _heroTakeOverTimer;
+
+  FHeroStop _heroStop = FHeroStop.play;
+
+  /// Where the keyboard is for [item]: a title that can't play has no Watch.
+  FHeroStop _heroStopFor(MediaBarSlideItem item, int count) {
+    if (_heroStop == FHeroStop.dots && count < 2) return FHeroStop.info;
+    if (_heroStop == FHeroStop.play && item.isExternal) return FHeroStop.info;
+    return _heroStop;
+  }
+
+  /// Whether the ring shows the place only, with no count: the person took
+  /// over, or the hero never moves on by itself.
+  bool get _heroHeld =>
+      (_heroTakeOverTimer?.isActive ?? false) ||
+      !widget.prefs.get(UserPreferences.mediaBarAutoAdvance) ||
+      widget.prefs.get(UserPreferences.mediaBarIntervalMs) <= 0;
+
+  void _takeOverHero() {
+    _holdAutoAdvance();
+    _cycleCarriedMs = 0;
+    _heroTakeOverTimer?.cancel();
+    setState(() {
+      _heroTakeOverTimer = Timer(_heroTakeOver, () {
+        if (!mounted) return;
+        setState(_startAutoAdvance);
+      });
+    });
+  }
+
+  void _handleFHeroFocus(bool focused) {
+    _handleFocusChange(focused);
+    _keyDownTime = null;
+    // Coming back always starts on the first button.
+    if (mounted) setState(() => _heroStop = FHeroStop.play);
+  }
+
+  /// Left and Right walk the buttons and then the dots, and on the dots they
+  /// change the title. Enter does what the ring is on; on the dots it goes to
+  /// the first button of the title chosen.
+  KeyEventResult _handleFHeroKey(
+    KeyEvent event,
+    List<MediaBarSlideItem> items,
+  ) {
+    final item = items.elementAtOrNull(_currentIndex);
+    if (item == null) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final stop = _heroStopFor(item, items.length);
+
+    if (key == LogicalKeyboardKey.select || key == LogicalKeyboardKey.enter) {
+      if (event is! KeyUpEvent) {
+        _keyDownTime ??= DateTime.now();
+        return KeyEventResult.handled;
+      }
+      // Only a press that began here counts, not the tail of the one that
+      // brought focus back.
+      final began = _keyDownTime != null;
+      _keyDownTime = null;
+      if (!began) return KeyEventResult.handled;
+      _takeOverHero();
+      switch (stop) {
+        case FHeroStop.play:
+          _navigateToItemAndPlay(context, items);
+        case FHeroStop.info:
+          _navigateToItem(context, items);
+        case FHeroStop.dots:
+          setState(() => _heroStop = FHeroStop.play);
+      }
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      if (event is! KeyDownEvent) return KeyEventResult.handled;
+      final isRtl = Directionality.of(context) == TextDirection.rtl;
+      final forward = (key == LogicalKeyboardKey.arrowRight) != isRtl;
+      final stops = [
+        if (!item.isExternal) FHeroStop.play,
+        FHeroStop.info,
+        if (items.length > 1) FHeroStop.dots,
+      ];
+      final at = stops.indexOf(stop);
+      if (!forward && at == 0) {
+        widget.onNavigateLeft?.call();
+        return KeyEventResult.handled;
+      }
+      _takeOverHero();
+      if (stop == FHeroStop.dots && (forward || _currentIndex > 0)) {
+        final target = _currentIndex + (forward ? 1 : -1);
+        if (target < items.length) _goToPage(target);
+      } else {
+        final next = at + (forward ? 1 : -1);
+        if (next < stops.length) setState(() => _heroStop = stops[next]);
+      }
+      return KeyEventResult.handled;
+    }
+
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.arrowDown && widget.onNavigateDown != null) {
+      unawaited(widget.onNavigateDown!());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      widget.onNavigateUp?.call();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _startAutoAdvance() {
     _autoAdvanceTimer?.cancel();
     _cycleStartedAt = null;
@@ -838,6 +952,7 @@ class _MediaBarState extends State<MediaBar>
     if (_isTrailerPlaying) return;
     if (!_isHomeRouteActive) return;
     if (_isPaused) return;
+    if (_heroTakeOverTimer?.isActive ?? false) return;
     final intervalMs = widget.prefs.get(UserPreferences.mediaBarIntervalMs);
     if (intervalMs <= 0) return;
     if (_cycleCarriedMs >= intervalMs) _cycleCarriedMs = intervalMs - 1;
@@ -2350,8 +2465,8 @@ class _MediaBarState extends State<MediaBar>
       child: Focus(
         focusNode: widget.focusNode,
         skipTraversal: true,
-        onFocusChange: _handleFocusChange,
-        onKeyEvent: (node, event) => _handleKeyEvent(event, items),
+        onFocusChange: _handleFHeroFocus,
+        onKeyEvent: (node, event) => _handleFHeroKey(event, items),
         child: SizedBox(
           height: widget.height,
           width: double.infinity,
@@ -2364,47 +2479,51 @@ class _MediaBarState extends State<MediaBar>
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-              AnimatedOpacity(
-                opacity: hasVisibleTrailerVideo ? 0 : 1,
-                duration: const Duration(milliseconds: 250),
-                child: _fadeBackdropBottom(
-                  _BackdropLayer(
-                    items: items,
-                    currentIndex: _currentIndex,
-                    alignment: const Alignment(0.3, -0.4),
-                  ),
-                ),
-              ),
-              ..._buildVideoOverlays(allowPersistentMedia3: true),
-              if (!hasVisibleTrailerVideo)
-                const IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          bg,
-                          Color(0xE60E1014),
-                          Color(0x660E1014),
-                          Color(0x000E1014),
-                        ],
-                        stops: [0.0, 0.26, 0.55, 0.8],
+                    AnimatedOpacity(
+                      opacity: hasVisibleTrailerVideo ? 0 : 1,
+                      duration: const Duration(milliseconds: 250),
+                      child: _fadeBackdropBottom(
+                        _BackdropLayer(
+                          items: items,
+                          currentIndex: _currentIndex,
+                          alignment: const Alignment(0.3, -0.4),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              if (!hasVisibleTrailerVideo)
-                const IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [bg, Color(0xD90E1014), Color(0x000E1014)],
-                        stops: [0.0, 0.3, 0.58],
+                    ..._buildVideoOverlays(allowPersistentMedia3: true),
+                    if (!hasVisibleTrailerVideo)
+                      const IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                bg,
+                                Color(0xE60E1014),
+                                Color(0x660E1014),
+                                Color(0x000E1014),
+                              ],
+                              stops: [0.0, 0.26, 0.55, 0.8],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
+                    if (!hasVisibleTrailerVideo)
+                      const IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.bottomCenter,
+                              end: Alignment.topCenter,
+                              colors: [
+                                bg,
+                                Color(0xD90E1014),
+                                Color(0x000E1014),
+                              ],
+                              stops: [0.0, 0.3, 0.58],
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -2422,27 +2541,24 @@ class _MediaBarState extends State<MediaBar>
                       from: widget.height * 0.18,
                       to: widget.height * 0.5,
                       child: MouseRegion(
-                      onEnter: (_) => _setPaused(true),
-                      onExit: (_) => _setPaused(false),
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 300),
-                        // Titles differ in height, so both sit on the line
-                        // the buttons share while they cross.
-                        layoutBuilder: (current, previous) => Stack(
-                          alignment: Alignment.bottomLeft,
-                          children: [...previous, ?current],
-                        ),
+                        onEnter: (_) => _setPaused(true),
+                        onExit: (_) => _setPaused(false),
                         child: FHeroInfo(
-                          key: ValueKey('f_${currentItem.itemId}'),
                           item: currentItem,
                           arrived:
                               currentItem.tmdbId != null &&
                               arrived.contains(currentItem.tmdbId),
-                          focused: widget.focusNode?.hasFocus ?? false,
-                          dots: items.length,
+                          stop: (widget.focusNode?.hasFocus ?? false)
+                              ? _heroStopFor(currentItem, items.length)
+                              : null,
+                          titles: [for (final item in items) item.title],
                           activeDot: _currentIndex,
+                          held: _heroHeld,
                           progress: _slideProgress,
-                          onDot: _goToPage,
+                          onDot: (index) {
+                            _takeOverHero();
+                            _goToPage(index);
+                          },
                           metrics: metrics,
                           title: FHeroLogo(
                             url: currentItem.logoUrl,
@@ -2456,7 +2572,6 @@ class _MediaBarState extends State<MediaBar>
                           onMoreInfo: () => _navigateToItem(context, items),
                         ),
                       ),
-                    ),
                     ),
                   ),
                 ),
@@ -3808,7 +3923,6 @@ class _TheaterLoadingOverlay extends StatelessWidget {
   }
 }
 
-
 double _smoothStep(double x, double a, double b) {
   if (b <= a) return x >= b ? 1 : 0;
   final t = ((x - a) / (b - a)).clamp(0.0, 1.0);
@@ -3873,10 +3987,8 @@ class _FHeroScrollFade extends StatelessWidget {
     return ValueListenableBuilder<double>(
       valueListenable: offset,
       child: child,
-      builder: (context, value, child) => Opacity(
-        opacity: 1 - _smoothStep(value, from, to),
-        child: child,
-      ),
+      builder: (context, value, child) =>
+          Opacity(opacity: 1 - _smoothStep(value, from, to), child: child),
     );
   }
 }
