@@ -408,7 +408,9 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
     _prefs.addListener(_onPrefsChanged);
     GetIt.instance<PluginSyncService>().addListener(_onPrefsChanged);
     if (GetIt.instance.isRegistered<IncompleteRecordingsService>()) {
-      GetIt.instance<IncompleteRecordingsService>().addListener(_onPrefsChanged);
+      GetIt.instance<IncompleteRecordingsService>().addListener(
+        _onPrefsChanged,
+      );
     }
     _viewModel.load();
 
@@ -446,8 +448,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
     _lastFocusedBackdropItemId = null;
 
     final nouveauState = _nouveauContentKey.currentState;
-    final nouveauHandled =
-        nouveauState?.restoreBackdropAfterResume() ?? false;
+    final nouveauHandled = nouveauState?.restoreBackdropAfterResume() ?? false;
 
     if (!nouveauHandled && !widget.quickLook) {
       final item = _viewModel.item;
@@ -681,7 +682,10 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
         }
       }
 
-      _backgroundService.setBackground(focusedItem, context: BlurContext.details);
+      _backgroundService.setBackground(
+        focusedItem,
+        context: BlurContext.details,
+      );
       final nextUrl = _backgroundService.currentUrl;
       if (nextUrl != _backdropUrl.value) {
         _backdropUrl.value = nextUrl;
@@ -882,8 +886,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
       ),
       onToggleNavbar: (show) => setState(() => _showNavbar = show),
       actionsExpanded: _actionsExpanded,
-      onActionsExpandedChanged: (val) =>
-          setState(() => _actionsExpanded = val),
+      onActionsExpandedChanged: (val) => setState(() => _actionsExpanded = val),
       onCollapseBiography: () => setState(() {}),
     );
   }
@@ -911,8 +914,7 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
       ),
       onToggleNavbar: (show) => setState(() => _showNavbar = show),
       actionsExpanded: _actionsExpanded,
-      onActionsExpandedChanged: (val) =>
-          setState(() => _actionsExpanded = val),
+      onActionsExpandedChanged: (val) => setState(() => _actionsExpanded = val),
       onCollapseBiography: () => setState(() {}),
     );
   }
@@ -983,37 +985,37 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
 
         DetailScreenStyle.spotlight =>
           detailFallsBackToModern(_viewModel.item?.type)
-            ? _buildModernContent()
-            : _buildSpotlightContent(),
+              ? _buildModernContent()
+              : _buildSpotlightContent(),
 
         DetailScreenStyle.nouveau =>
           detailFallsBackToModern(_viewModel.item?.type)
-            ? _buildModernContent()
-            : NouveauDetailContent(
-                key: _viewModel.isCardCopy ? null : _nouveauContentKey,
-                viewModel: _viewModel,
-                prefs: _prefs,
-                backdropUrl: _backdropUrl,
-                selectedMediaSourceId: _selectedMediaSourceId,
-                initialFocusNode: _ensureInitialFocusNode(),
-                onSelectedMediaSourceChanged: (id) {
-                  setState(() => _selectedMediaSourceId = id);
-                  _viewModel.load(mediaSourceId: id);
-                },
-                onBackdropItemFocused: _onBackdropItemFocused,
-                autoPlay: widget.autoPlay,
-                onPlayFromChapter: (position) => unawaited(
-                  _playFromChapter(
-                    context,
-                    _viewModel.item!,
-                    position,
-                    _selectedMediaSourceId,
+              ? _buildModernContent()
+              : NouveauDetailContent(
+                  key: _viewModel.isCardCopy ? null : _nouveauContentKey,
+                  viewModel: _viewModel,
+                  prefs: _prefs,
+                  backdropUrl: _backdropUrl,
+                  selectedMediaSourceId: _selectedMediaSourceId,
+                  initialFocusNode: _ensureInitialFocusNode(),
+                  onSelectedMediaSourceChanged: (id) {
+                    setState(() => _selectedMediaSourceId = id);
+                    _viewModel.load(mediaSourceId: id);
+                  },
+                  onBackdropItemFocused: _onBackdropItemFocused,
+                  autoPlay: widget.autoPlay,
+                  onPlayFromChapter: (position) => unawaited(
+                    _playFromChapter(
+                      context,
+                      _viewModel.item!,
+                      position,
+                      _selectedMediaSourceId,
+                    ),
                   ),
+                  actionsExpanded: _actionsExpanded,
+                  onActionsExpandedChanged: (val) =>
+                      setState(() => _actionsExpanded = val),
                 ),
-                actionsExpanded: _actionsExpanded,
-                onActionsExpandedChanged: (val) =>
-                    setState(() => _actionsExpanded = val),
-              ),
 
         DetailScreenStyle.minimalist => MinimalistDetailContent(
           viewModel: _viewModel,
@@ -1033,81 +1035,81 @@ class _ItemDetailScreenState extends State<ItemDetailScreen>
 
         DetailScreenStyle.stage =>
           detailPageDraws(_viewModel.item?.type)
-            ? StageDetailContent(
-                viewModel: _viewModel,
-                prefs: _prefs,
-                backdropUrl: _backdropUrl,
-                selectedMediaSourceId: _selectedMediaSourceId,
-                initialFocusNode: _ensureInitialFocusNode(),
-                onSelectedMediaSourceChanged: (id) {
-                  setState(() => _selectedMediaSourceId = id);
-                  _viewModel.load(mediaSourceId: id);
-                },
-                autoPlay: widget.autoPlay,
-                actionsExpanded: _actionsExpanded,
-                onActionsExpandedChanged: (val) =>
-                    setState(() => _actionsExpanded = val),
-                onToggleNavbar: (show) => setState(() => _showNavbar = show),
-                onCollapseBiography: () => setState(() {}),
-              )
-            : _buildModernContent(),
+              ? StageDetailContent(
+                  viewModel: _viewModel,
+                  prefs: _prefs,
+                  backdropUrl: _backdropUrl,
+                  selectedMediaSourceId: _selectedMediaSourceId,
+                  initialFocusNode: _ensureInitialFocusNode(),
+                  onSelectedMediaSourceChanged: (id) {
+                    setState(() => _selectedMediaSourceId = id);
+                    _viewModel.load(mediaSourceId: id);
+                  },
+                  autoPlay: widget.autoPlay,
+                  actionsExpanded: _actionsExpanded,
+                  onActionsExpandedChanged: (val) =>
+                      setState(() => _actionsExpanded = val),
+                  onToggleNavbar: (show) => setState(() => _showNavbar = show),
+                  onCollapseBiography: () => setState(() {}),
+                )
+              : _buildModernContent(),
 
         DetailScreenStyle.premiere =>
           detailPageDraws(_viewModel.item?.type)
-            ? PremiereDetailContent(
-                viewModel: _viewModel,
-                prefs: _prefs,
-                backdropUrl: _backdropUrl,
-                selectedMediaSourceId: _selectedMediaSourceId,
-                initialFocusNode: _ensureInitialFocusNode(),
-                onSelectedMediaSourceChanged: (id) {
-                  setState(() => _selectedMediaSourceId = id);
-                  _viewModel.load(mediaSourceId: id);
-                },
-                autoPlay: widget.autoPlay,
-                actionsExpanded: _actionsExpanded,
-                onActionsExpandedChanged: (val) =>
-                    setState(() => _actionsExpanded = val),
-                onToggleNavbar: (show) => setState(() => _showNavbar = show),
-              )
-            : _buildModernContent(),
+              ? PremiereDetailContent(
+                  viewModel: _viewModel,
+                  prefs: _prefs,
+                  backdropUrl: _backdropUrl,
+                  selectedMediaSourceId: _selectedMediaSourceId,
+                  initialFocusNode: _ensureInitialFocusNode(),
+                  onSelectedMediaSourceChanged: (id) {
+                    setState(() => _selectedMediaSourceId = id);
+                    _viewModel.load(mediaSourceId: id);
+                  },
+                  autoPlay: widget.autoPlay,
+                  actionsExpanded: _actionsExpanded,
+                  onActionsExpandedChanged: (val) =>
+                      setState(() => _actionsExpanded = val),
+                  onToggleNavbar: (show) => setState(() => _showNavbar = show),
+                )
+              : _buildModernContent(),
 
         DetailScreenStyle.quickLook =>
           detailPageDraws(_viewModel.item?.type)
-            ? QuickLookDetailContent(
-                viewModel: _viewModel,
-                prefs: _prefs,
-                selectedMediaSourceId: _selectedMediaSourceId,
-                initialFocusNode: _ensureInitialFocusNode(),
-                onSelectedMediaSourceChanged: (id) {
-                  setState(() => _selectedMediaSourceId = id);
-                  _viewModel.load(mediaSourceId: id);
-                },
-                autoPlay: widget.autoPlay,
-                actionsExpanded: _actionsExpanded,
-                onActionsExpandedChanged: (val) =>
-                    setState(() => _actionsExpanded = val),
-                onOpenFullPage: _openFullPage,
-              )
-            : const SizedBox.shrink(),
+              ? QuickLookDetailContent(
+                  viewModel: _viewModel,
+                  prefs: _prefs,
+                  selectedMediaSourceId: _selectedMediaSourceId,
+                  initialFocusNode: _ensureInitialFocusNode(),
+                  onSelectedMediaSourceChanged: (id) {
+                    setState(() => _selectedMediaSourceId = id);
+                    _viewModel.load(mediaSourceId: id);
+                  },
+                  autoPlay: widget.autoPlay,
+                  actionsExpanded: _actionsExpanded,
+                  onActionsExpandedChanged: (val) =>
+                      setState(() => _actionsExpanded = val),
+                  onOpenFullPage: _openFullPage,
+                )
+              : const SizedBox.shrink(),
 
         DetailScreenStyle.frost =>
           detailPageDraws(_viewModel.item?.type)
-            ? FrostDetailContent(
-                viewModel: _viewModel,
-                prefs: _prefs,
-                selectedMediaSourceId: _selectedMediaSourceId,
-                initialFocusNode: _ensureInitialFocusNode(),
-                onSelectedMediaSourceChanged: (id) {
-                  setState(() => _selectedMediaSourceId = id);
-                  _viewModel.load(mediaSourceId: id);
-                },
-                autoPlay: widget.autoPlay,
-                actionsExpanded: _actionsExpanded,
-                onActionsExpandedChanged: (val) =>
-                    setState(() => _actionsExpanded = val),
-              )
-            : _buildModernContent(),
+              ? FrostDetailContent(
+                  viewModel: _viewModel,
+                  prefs: _prefs,
+                  selectedMediaSourceId: _selectedMediaSourceId,
+                  initialFocusNode: _ensureInitialFocusNode(),
+                  onSelectedMediaSourceChanged: (id) {
+                    setState(() => _selectedMediaSourceId = id);
+                    _viewModel.load(mediaSourceId: id);
+                  },
+                  autoPlay: widget.autoPlay,
+                  actionsExpanded: _actionsExpanded,
+                  onActionsExpandedChanged: (val) =>
+                      setState(() => _actionsExpanded = val),
+                )
+              : _buildModernContent(),
       }),
     };
   }
@@ -2270,8 +2272,8 @@ class _DetailContentState extends State<_DetailContent> {
           onArrowDown: bookFocusNode != null
               ? () => _requestSectionFocus(bookFocusNode)
               : similarFocusNode != null
-                  ? () => _requestSectionFocus(similarFocusNode)
-                  : null,
+              ? () => _requestSectionFocus(similarFocusNode)
+              : null,
           onArrowLeft: () => _tryFocusSidebar(),
           onCollapse: () => setState(() {}),
           style: const TextStyle(
@@ -2295,8 +2297,8 @@ class _DetailContentState extends State<_DetailContent> {
           title: l10n.books,
           titleStyle: Theme.of(context).textTheme.titleLarge?.copyWith(
             color: ThemeRegistry.active.id == ThemeRegistry.neonPulseId
-            ? AppColorScheme.onSurface
-            : Colors.white,
+                ? AppColorScheme.onSurface
+                : Colors.white,
             fontWeight: FontWeight.w700,
           ),
           builder: (_, ctrl) => DetailSimilarRow(
@@ -2312,8 +2314,8 @@ class _DetailContentState extends State<_DetailContent> {
               itemCount: booksInSeries.length,
               consumeDownWhenNoTarget: true,
             ),
-          )
-        )
+          ),
+        ),
       ],
       if (item.genres.isNotEmpty &&
           _visibility.shows(DetailSection.bookGenres)) ...[
@@ -2384,11 +2386,10 @@ class _DetailContentState extends State<_DetailContent> {
   /// Read once per build, so every section and focus link agrees on it.
   DetailSectionVisibility _visibility = DetailSectionVisibility.all;
 
-  TextStyle? _rowTitleStyle(BuildContext context) =>
-      Theme.of(context).textTheme.titleLarge?.copyWith(
-        color: AppColorScheme.onSurface,
-        fontWeight: FontWeight.w700,
-      );
+  TextStyle? _rowTitleStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .titleLarge
+      ?.copyWith(color: AppColorScheme.onSurface, fontWeight: FontWeight.w700);
 
   /// The D-pad stops among [specs], top to bottom.
   List<FocusNode> _stopsOf(List<_SectionSpec> specs) => [
@@ -2612,8 +2613,7 @@ class _DetailContentState extends State<_DetailContent> {
     );
     final collections = [
       if (_visibility.shows(DetailSection.collections))
-        for (final collection in viewModel.parentCollections)
-          collection,
+        for (final collection in viewModel.parentCollections) collection,
     ];
 
     final specs = <_SectionSpec>[
@@ -2760,8 +2760,7 @@ class _DetailContentState extends State<_DetailContent> {
     );
     final collections = [
       if (_visibility.shows(DetailSection.collections))
-        for (final collection in viewModel.parentCollections)
-          collection,
+        for (final collection in viewModel.parentCollections) collection,
     ];
 
     final specs = <_SectionSpec>[
@@ -3076,8 +3075,7 @@ class _DetailContentState extends State<_DetailContent> {
     List<SeerrDiscoverItem> groupSeerrItems(
       List<SeerrDiscoverItem> list,
       bool isCrew,
-    ) =>
-        groupOpt ? groupSeerrCredits(list, isCrew: isCrew) : list;
+    ) => groupOpt ? groupSeerrCredits(list, isCrew: isCrew) : list;
 
     List<SeerrDiscoverItem> sortSeerrItems(List<SeerrDiscoverItem> list) =>
         sortSeerrCredits(list, sortOpt);
@@ -3453,10 +3451,10 @@ class _DetailContentState extends State<_DetailContent> {
         (item.type == 'MusicAlbum' || item.type == 'AudioBook');
     final availableMediaTypes = isPlaylist
         ? viewModel.tracks
-            .map((t) => t.type)
-            .whereType<String>()
-            .toSet()
-            .toList()
+              .map((t) => t.type)
+              .whereType<String>()
+              .toSet()
+              .toList()
         : const <String>[];
 
     final displayedTracks = isPlaylist
@@ -3504,7 +3502,8 @@ class _DetailContentState extends State<_DetailContent> {
         // Do not steal focus onto the media page when a settings panel is open
         // over the details and rebuilds it (detail style or theme change).
         autofocusPlay:
-            !PlatformDetection.useMobileUi && !SettingsPanel.isOpenNotifier.value,
+            !PlatformDetection.useMobileUi &&
+            !SettingsPanel.isOpenNotifier.value,
         onPlayDown: () {
           if (isPlaylist) {
             if (_playlistSortFocusNode.context?.mounted == true) {
@@ -3599,7 +3598,8 @@ class _DetailContentState extends State<_DetailContent> {
                     : first.id;
                 final node = _getTrackFocusNode(firstId);
                 if (node.context?.mounted == true) node.requestFocus();
-              } else if (_playlistClearFiltersFocusNode.context?.mounted == true) {
+              } else if (_playlistClearFiltersFocusNode.context?.mounted ==
+                  true) {
                 _playlistClearFiltersFocusNode.requestFocus();
               }
             },
@@ -3619,7 +3619,8 @@ class _DetailContentState extends State<_DetailContent> {
                     : first.id;
                 final node = _getTrackFocusNode(firstId);
                 if (node.context?.mounted == true) node.requestFocus();
-              } else if (_playlistClearFiltersFocusNode.context?.mounted == true) {
+              } else if (_playlistClearFiltersFocusNode.context?.mounted ==
+                  true) {
                 _playlistClearFiltersFocusNode.requestFocus();
               }
             },
@@ -3639,9 +3640,8 @@ class _DetailContentState extends State<_DetailContent> {
                 const SizedBox(height: 12),
                 Text(
                   l10n.playlistNoMatchingTracks,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Colors.white54,
-                      ),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: Colors.white54),
                 ),
                 const SizedBox(height: 12),
                 Focus(
@@ -3675,7 +3675,10 @@ class _DetailContentState extends State<_DetailContent> {
                         focusNode: _playlistClearFiltersFocusNode,
                         style: TextButton.styleFrom(
                           side: isFocused
-                              ? BorderSide(color: AppColorScheme.accent, width: 2)
+                              ? BorderSide(
+                                  color: AppColorScheme.accent,
+                                  width: 2,
+                                )
                               : null,
                           backgroundColor: isFocused
                               ? AppColorScheme.accent.withValues(alpha: 0.15)
@@ -3787,9 +3790,8 @@ class _DetailContentState extends State<_DetailContent> {
   }) {
     final l10n = AppLocalizations.of(context);
     if (tracks.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.noItemsLoaded(itemLabel))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.noItemsLoaded(itemLabel))));
       return;
     }
 
@@ -3809,9 +3811,8 @@ class _DetailContentState extends State<_DetailContent> {
     final l10n = AppLocalizations.of(context);
     final tracks = viewModel.tracks.where(_isAudioItem).toList(growable: false);
     if (tracks.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(l10n.noTracksLoaded)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l10n.noTracksLoaded)));
       return;
     }
 
@@ -4592,17 +4593,9 @@ class DetailPosterImage extends StatelessWidget {
             ),
           ),
           if (item.isFavorite)
-            Positioned(
-              top: 6,
-              left: 6,
-              child: MediaFavoriteBadge(size: 26),
-            ),
+            Positioned(top: 6, left: 6, child: MediaFavoriteBadge(size: 26)),
           if (item.isPlayed)
-            Positioned(
-              top: 6,
-              right: 6,
-              child: MediaWatchedBadge(size: 26),
-            ),
+            Positioned(top: 6, right: 6, child: MediaWatchedBadge(size: 26)),
           if ((item.playedPercentage ?? 0) > 0)
             Positioned(
               left: 6,
@@ -4678,17 +4671,9 @@ class _EpisodeThumbnail extends StatelessWidget {
             ),
           ),
           if (item.isFavorite)
-            Positioned(
-              top: 6,
-              left: 6,
-              child: MediaFavoriteBadge(size: 24),
-            ),
+            Positioned(top: 6, left: 6, child: MediaFavoriteBadge(size: 24)),
           if (item.isPlayed)
-            Positioned(
-              top: 6,
-              right: 6,
-              child: MediaWatchedBadge(size: 24),
-            ),
+            Positioned(top: 6, right: 6, child: MediaWatchedBadge(size: 24)),
           if ((item.playedPercentage ?? 0) > 0)
             Positioned(
               left: 6,
@@ -6046,7 +6031,9 @@ class _HorizontalActionRowState extends State<_HorizontalActionRow> {
   @override
   Widget build(BuildContext context) {
     final showDesktopChevrons =
-        _hasOverflow && PlatformDetection.useDesktopUi && !PlatformDetection.isTV;
+        _hasOverflow &&
+        PlatformDetection.useDesktopUi &&
+        !PlatformDetection.isTV;
 
     final scrollRow = NotificationListener<ScrollNotification>(
       onNotification: (notification) {
@@ -6094,12 +6081,14 @@ class _HorizontalActionRowState extends State<_HorizontalActionRow> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollMetrics());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _updateScrollMetrics(),
+        );
 
         final isMobile = _isCompact(context);
         final desktopScale = _desktopUiScale();
-        final double bWidth = widget.buttonWidth ??
-            (isMobile ? 80.0 : 108.0 * desktopScale);
+        final double bWidth =
+            widget.buttonWidth ?? (isMobile ? 80.0 : 108.0 * desktopScale);
         final double spacing = widget.spacing;
         _effectiveButtonWidth = bWidth;
 
@@ -6123,7 +6112,10 @@ class _HorizontalActionRowState extends State<_HorizontalActionRow> {
           pillRow = Container(
             width: pillWidth,
             clipBehavior: Clip.antiAlias,
-            padding: const EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 4),
+            padding: const EdgeInsets.symmetric(
+              horizontal: horizontalPadding,
+              vertical: 4,
+            ),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.32),
               borderRadius: BorderRadius.circular(999),
@@ -6144,10 +6136,7 @@ class _HorizontalActionRowState extends State<_HorizontalActionRow> {
         }
 
         if (!showDesktopChevrons) {
-          return Align(
-            alignment: widget.alignment,
-            child: pillRow,
-          );
+          return Align(alignment: widget.alignment, child: pillRow);
         }
 
         final int chevronStep = fitCount >= 5 ? 3 : (fitCount >= 3 ? 2 : 1);
@@ -6616,11 +6605,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     final painter = TextPainter(
       text: TextSpan(
         text: label,
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-          fontWeight: FontWeight.bold,
-          fontSize: 13,
-          height: 1.1,
-        ),
+        style: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(fontWeight: FontWeight.bold, fontSize: 13, height: 1.1),
       ),
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
@@ -6759,8 +6745,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   ) async {
     final l10n = AppLocalizations.of(context);
     final actions = <_DetailActionButton>[
-      for (final btn in extraButtons)
-        ?_actionForOverflow(context, btn),
+      for (final btn in extraButtons) ?_actionForOverflow(context, btn),
     ];
     if (actions.isEmpty) return;
     final selected = await showStyledPlayerDialog<VoidCallback>(
@@ -6789,10 +6774,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     }
   }
 
-  _DetailActionButton? _actionForOverflow(
-    BuildContext context,
-    Widget button,
-  ) {
+  _DetailActionButton? _actionForOverflow(BuildContext context, Widget button) {
     if (button is _DetailActionButton) {
       return button;
     }
@@ -7135,7 +7117,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     setState(() {});
   }
 
-  Future<void> _claimRecording(BuildContext context, AggregatedItem item) async {
+  Future<void> _claimRecording(
+    BuildContext context,
+    AggregatedItem item,
+  ) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -7143,9 +7128,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       // button was offered.
       if (!ownersCoverServer(item.serverId)) throw StateError('Another server');
       await joinRecording(OwnedKind.item, item.id);
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.addedToMyRecordings)),
-      );
+      messenger.showSnackBar(SnackBar(content: Text(l10n.addedToMyRecordings)));
     } catch (_) {
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.unableToCreateRecording)),
@@ -7984,9 +7967,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       if (progress != null) {
         final ready = progress.stage == RequestStage.ready;
         progressAction = _DetailActionButton(
-          label: ready
-              ? 'Pronto'
-              : 'Andamento · ${requestStepOf(progress) ?? requestStageShort(progress.stage)}',
+          label: ready ? 'Pronto' : requestStageShort(progress.stage),
           iconBuilder: (size, color) =>
               RequestProgressRing(request: progress, size: size + 6),
           onPressed: () =>
@@ -8093,12 +8074,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
           ? primaryAction
           : null;
 
-      final primaryFocusNode =
-          widget.tvPlayFocusNode ?? _primaryFocusNode(0);
+      final primaryFocusNode = widget.tvPlayFocusNode ?? _primaryFocusNode(0);
 
       final runtime = item.runtime;
-      final playbackPosition =
-          item.playbackPosition ?? Duration.zero;
+      final playbackPosition = item.playbackPosition ?? Duration.zero;
 
       double? playbackProgress;
       String? remainingLabel;
@@ -8108,27 +8087,24 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
           playbackPosition.inMilliseconds > 0 &&
           playbackPosition < runtime) {
         playbackProgress =
-            (playbackPosition.inMilliseconds /
-                runtime.inMilliseconds)
-                .clamp(0.0, 1.0);
+            (playbackPosition.inMilliseconds / runtime.inMilliseconds).clamp(
+              0.0,
+              1.0,
+            );
 
         final remaining = runtime - playbackPosition;
 
-        final remainingMinutes =
-        (remaining.inSeconds / 60).ceil();
+        final remainingMinutes = (remaining.inSeconds / 60).ceil();
 
         if (remainingMinutes >= 60) {
           final hours = remainingMinutes ~/ 60;
           final minutes = remainingMinutes % 60;
 
-          final formatted = minutes > 0
-              ? '${hours}h ${minutes}m'
-              : '${hours}h';
+          final formatted = minutes > 0 ? '${hours}h ${minutes}m' : '${hours}h';
 
           remainingLabel = l10n.timeRemaining(formatted);
         } else if (remainingMinutes > 0) {
-          remainingLabel =
-              l10n.timeRemaining('${remainingMinutes}m');
+          remainingLabel = l10n.timeRemaining('${remainingMinutes}m');
         }
       }
 
@@ -8144,9 +8120,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                       widget.upTarget != null
                   ? _focusUpTarget
                   : null,
-              onArrowDown: widget.downTarget != null
-                  ? _focusDownTarget
-                  : null,
+              onArrowDown: widget.downTarget != null ? _focusDownTarget : null,
               onArrowLeft: _focusSidebar,
               onArrowRight: secondaryNodes.isNotEmpty
                   ? () => secondaryNodes.first.requestFocus()
@@ -8165,9 +8139,7 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                   widget.upTarget != null
               ? _focusUpTarget
               : null,
-          onArrowDown: widget.downTarget != null
-              ? _focusDownTarget
-              : null,
+          onArrowDown: widget.downTarget != null ? _focusDownTarget : null,
           // With no primary button there is nothing to the left of the first
           // secondary, so fall back to the sidebar the primary would have used.
           onArrowLeft: index == 0
@@ -8192,15 +8164,13 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       final withDownloads = downloads == null
           ? rowContent
           : Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          rowContent,
-          SeerrItemDownloadBars(
-            state: downloads,
-          ),
-        ],
-      );
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                rowContent,
+                SeerrItemDownloadBars(state: downloads),
+              ],
+            );
 
       return Focus(
         canRequestFocus: false,
@@ -8247,14 +8217,14 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     final fitsOneLine = prefLimit == -1
         ? true
         : (widget.modernStyle && rowBudget != null
-            ? modernRowWorstWidth(
-                    allButtons.length,
-                    buttonSpacing,
-                    _modernPlayFocusedWidth(playLabel),
-                    scale: _modernButtonScale(context),
-                  ) <=
-                  rowBudget
-            : allButtons.length <= maxVisible);
+              ? modernRowWorstWidth(
+                      allButtons.length,
+                      buttonSpacing,
+                      _modernPlayFocusedWidth(playLabel),
+                      scale: _modernButtonScale(context),
+                    ) <=
+                    rowBudget
+              : allButtons.length <= maxVisible);
 
     if (isTwoColumnLayout && fitsOneLine) {
       primaryButtons = allButtons;
@@ -8293,10 +8263,10 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         countCapped: prefLimit == -1
             ? false
             : (prefLimit > 0
-                ? true
-                : (compact ||
-                    PlatformDetection.isTV ||
-                    widget.maxVisibleButtonsOverride != null)),
+                  ? true
+                  : (compact ||
+                        PlatformDetection.isTV ||
+                        widget.maxVisibleButtonsOverride != null)),
       );
       final int visibleCount = split.visibleCount;
       needsOverflow = split.needsOverflow;
@@ -8935,7 +8905,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
                             horizontal: 16,
                           ),
                           decoration: BoxDecoration(
-                            color: hasFocus ? Colors.white12 : Colors.transparent,
+                            color: hasFocus
+                                ? Colors.white12
+                                : Colors.transparent,
                             borderRadius: AppRadius.circular(8),
                           ),
                           child: Row(
@@ -9124,8 +9096,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       fallbackLanguage: prefs.get(UserPreferences.fallbackSubtitleLanguage),
       preferSdh: prefs.get(UserPreferences.preferSdhSubtitles),
       preferTextSubtitles: prefs.get(UserPreferences.preferTextSubtitles),
-      preferExternalSubtitles:
-          prefs.get(UserPreferences.preferExternalSubtitles),
+      preferExternalSubtitles: prefs.get(
+        UserPreferences.preferExternalSubtitles,
+      ),
       pgsDirectPlay: prefs.get(UserPreferences.pgsDirectPlay),
       assDirectPlay: prefs.get(UserPreferences.assDirectPlay),
       preferredAudioLanguage: prefs.get(UserPreferences.defaultAudioLanguage),
@@ -9214,9 +9187,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       String? seasonId,
     }) async {
       try {
-        final data = await _clientForItem(
-          item,
-        ).itemsApi.getEpisodes(seriesId, seasonId: seasonId);
+        final data = await _clientForItem(item).itemsApi
+            .getEpisodes(seriesId, seasonId: seasonId);
         return _mapRawItemsForServer(data['Items'], item.serverId);
       } catch (_) {
         return null;
@@ -9228,9 +9200,9 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
       case 'Series':
         if (viewModel.nextUp != null) return viewModel.nextUp;
         // Episodes with no season number aren't specials.
-        episodes = (await load(
-          item.id,
-        ))?.where((e) => e.parentIndexNumber != 0).toList();
+        episodes = (await load(item.id))
+            ?.where((e) => e.parentIndexNumber != 0)
+            .toList();
       case 'Season':
         // The page's own list may not have loaded yet.
         final seriesId = item.seriesId;
@@ -9413,15 +9385,11 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
   }
 
   Future<void> playItem(
-      BuildContext context,
-      AggregatedItem item, {
-        bool resume = false,
-      }) {
-    return _play(
-      context,
-      item,
-      resume: resume,
-    );
+    BuildContext context,
+    AggregatedItem item, {
+    bool resume = false,
+  }) {
+    return _play(context, item, resume: resume);
   }
 
   void _shuffle(BuildContext context, AggregatedItem item) async {
@@ -9969,7 +9937,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
     List<AggregatedItem> queue,
     List<String>? flattenedIds,
   ) {
-    if (flattenedIds == null || flattenedIds.isEmpty || queue.length < 2) return;
+    if (flattenedIds == null || flattenedIds.isEmpty || queue.length < 2)
+      return;
     final idOrder = {
       for (var i = 0; i < flattenedIds.length; i++) flattenedIds[i]: i,
     };
@@ -10105,720 +10074,695 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         mediaType == 'Audio';
 
     PlaybackLaunchSession? launchSession;
-    Future<bool> preparePlayback() => _runWithDolbyVisionStartupFallbackPrompt(
-      context,
-      manager,
-      () async {
-        switch (item.type) {
-          case 'Series':
-            const episodeQueueFields = 'Overview,RunTimeTicks,UserData';
+    Future<bool>
+    preparePlayback() => _runWithDolbyVisionStartupFallbackPrompt(context, manager, () async {
+      switch (item.type) {
+        case 'Series':
+          const episodeQueueFields = 'Overview,RunTimeTicks,UserData';
 
-            final client = _clientForItem(item);
-            final ws = watchStateOf(item);
-            final isFullyWatched = ws.isFullyWatched;
-            final isFullyUnwatched = ws.isFullyUnwatched;
+          final client = _clientForItem(item);
+          final ws = watchStateOf(item);
+          final isFullyWatched = ws.isFullyWatched;
+          final isFullyUnwatched = ws.isFullyUnwatched;
 
-            // An unwatched Next Up is the episode to play. The whole series
-            // list is only needed to find a special's season, so skip it.
-            final shownNextUp = viewModel.nextUp;
-            final knownNextUp =
-                !isFullyWatched &&
-                    !isFullyUnwatched &&
-                    shownNextUp != null &&
-                    !shownNextUp.isPlayed &&
-                    !isSpecialEpisode(shownNextUp)
-                ? shownNextUp
-                : null;
-            final allEpisodes = knownNextUp != null
-                ? <AggregatedItem>[]
-                : _mapRawItemsForServer(
-                    (await client.itemsApi.getEpisodes(
-                      item.id,
-                      fields: episodeQueueFields,
-                    ))['Items'],
-                    item.serverId,
-                  ).where(isEligibleNextEpisodeCandidate).toList();
-
-            if (knownNextUp == null && allEpisodes.isEmpty) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      AppLocalizations.of(context).noEpisodesLoaded,
-                    ),
-                  ),
-                );
-              }
-              throw PlaybackStartupRecoveryAbortedException();
-            }
-
-            // Resuming a watched run carries on with an episode being
-            // rewatched instead of starting over.
-            final rewatch = isFullyWatched && resume
-                ? latestRewatch(allEpisodes)
-                : null;
-            AggregatedItem targetEpisode;
-            if (knownNextUp != null) {
-              targetEpisode = knownNextUp;
-            } else if (rewatch != null) {
-              targetEpisode = rewatch;
-            } else if (isFullyWatched || isFullyUnwatched) {
-              targetEpisode = allEpisodes.firstWhere(
-                (e) => e.parentIndexNumber == 1 && e.indexNumber == 1,
-                orElse: () => allEpisodes.first,
-              );
-            } else {
-              // Next Up arrives on its own future, so fall back to whatever is part
-              // way through. First unwatched can sit behind the user, since a
-              // skipped episode or a special counts as unwatched. A Next Up
-              // marked played is stale until its refetch lands, so go on from
-              // the first unwatched episode after it.
-              final shownNextUp = viewModel.nextUp;
-              var nextUp = shownNextUp;
-              if (shownNextUp != null && shownNextUp.isPlayed) {
-                final at = allEpisodes.indexWhere(
-                  (e) => e.id == shownNextUp.id,
-                );
-                nextUp = at < 0
-                    ? null
-                    : allEpisodes
-                          .skip(at + 1)
-                          .where((e) => !e.isPlayed)
-                          .firstOrNull;
-              }
-              targetEpisode =
-                  nextUp ??
-                  allEpisodes.firstWhere(
-                    (e) => !e.isPlayed && (e.playedPercentage ?? 0) > 0,
-                    orElse: () => allEpisodes.firstWhere(
-                      (e) => !e.isPlayed,
-                      orElse: () => allEpisodes.first,
-                    ),
-                  );
-            }
-
-            final playableSeasonEpisodes = await _seasonQueueContaining(
-              client,
-              seriesId: item.id,
-              serverId: item.serverId,
-              target: targetEpisode,
-              airedEpisodes: allEpisodes,
-              fields: episodeQueueFields,
-            );
-            final queueEpisodes = playableSeasonEpisodes.isNotEmpty
-                ? playableSeasonEpisodes
-                : <AggregatedItem>[targetEpisode];
-
-            final startIndex = queueEpisodes.indexWhere(
-              (e) => e.id == targetEpisode.id,
-            );
-            final idx = startIndex >= 0 ? startIndex : 0;
-            var selectedEpisode = queueEpisodes[idx];
-            selectedEpisode = await _ensureHydrated(selectedEpisode);
-            queueEpisodes[idx] = selectedEpisode;
-
-            final seriesQueue = await _truncateQueueIfImmediateNextUnplayable(
-              queueEpisodes,
-              startIndex: idx,
-            );
-            final startPosition =
-                resume && (rewatch != null || !isFullyWatched)
-                ? (selectedEpisode.playbackPosition ?? Duration.zero)
-                : Duration.zero;
-
-            ensureLaunchStillWanted(launchSession);
-            final prerolls = await _prerollsForStart(
-              selectedEpisode,
-              startPosition,
-              useExternalPlayer: useExternalPlayer,
-            );
-            ensureLaunchStillWanted(launchSession);
-            final dvForceTranscode =
-                context.mounted &&
-                await _shouldForceTranscodeForDolbyVision(context, [
-                  selectedEpisode,
-                ]);
-            final directAllowed = !dvForceTranscode && !forceTranscode;
-
-            final epMediaStreams = _mediaStreamsForCurrentSelection(
-              selectedEpisode,
-            );
-            final epAudioStreams = epMediaStreams
-                .where((s) => s['Type'] == 'Audio')
-                .toList();
-            final epSubtitleStreams = epMediaStreams
-                .where((s) => s['Type'] == 'Subtitle')
-                .toList();
-            final epAudioStreamIndex = _effectiveAudioStreamIndex(
-              epAudioStreams,
-            );
-            final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
-              epSubtitleStreams,
-              epAudioStreams,
-              item: selectedEpisode,
-            );
-
-            await _playQueueWithPrerolls(
-              manager,
-              launchSession: launchSession,
-              queue: seriesQueue,
-              prerolls: prerolls,
-              target: selectedEpisode,
-              startIndex: idx,
-              startPosition: startPosition,
-              audioStreamIndex: epAudioStreamIndex,
-              subtitleStreamIndex: epSubtitleStreamIndex,
-              directAllowed: directAllowed,
-            );
-
-          case 'Season':
-            final episodes = viewModel.episodes
-                .where(isEligibleNextEpisodeCandidate)
-                .toList();
-            if (episodes.isEmpty) {
-              throw PlaybackStartupRecoveryAbortedException();
-            }
-            final startIndex = resume
-                ? episodes.indexWhere(
-                    (e) => (e.playedPercentage ?? 0) > 0 && !e.isPlayed,
-                  )
-                : episodes.indexWhere((e) => !e.isPlayed);
-            final idx = startIndex >= 0 ? startIndex : 0;
-            var selectedEpisode = episodes[idx];
-            selectedEpisode = await _ensureHydrated(selectedEpisode);
-            episodes[idx] = selectedEpisode;
-            ensureLaunchStillWanted(launchSession);
-
-            final seasonQueue = await _truncateQueueIfImmediateNextUnplayable(
-              episodes,
-              startIndex: idx,
-            );
-            final startPosition = resume
-                ? (selectedEpisode.playbackPosition ?? Duration.zero)
-                : Duration.zero;
-            ensureLaunchStillWanted(launchSession);
-            final prerolls = await _prerollsForStart(
-              selectedEpisode,
-              startPosition,
-              useExternalPlayer: useExternalPlayer,
-            );
-            ensureLaunchStillWanted(launchSession);
-            final dvForceTranscode =
-                context.mounted &&
-                await _shouldForceTranscodeForDolbyVision(context, [
-                  selectedEpisode,
-                ]);
-            final directAllowed = !dvForceTranscode && !forceTranscode;
-
-            final epMediaStreams = _mediaStreamsForCurrentSelection(
-              selectedEpisode,
-            );
-            final epAudioStreams = epMediaStreams
-                .where((s) => s['Type'] == 'Audio')
-                .toList();
-            final epSubtitleStreams = epMediaStreams
-                .where((s) => s['Type'] == 'Subtitle')
-                .toList();
-            final epAudioStreamIndex = _effectiveAudioStreamIndex(
-              epAudioStreams,
-            );
-            final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
-              epSubtitleStreams,
-              epAudioStreams,
-              item: selectedEpisode,
-            );
-
-            await _playQueueWithPrerolls(
-              manager,
-              launchSession: launchSession,
-              queue: seasonQueue,
-              prerolls: prerolls,
-              target: selectedEpisode,
-              startIndex: idx,
-              startPosition: startPosition,
-              audioStreamIndex: epAudioStreamIndex,
-              subtitleStreamIndex: epSubtitleStreamIndex,
-              directAllowed: directAllowed,
-            );
-
-          case 'Episode':
-            var episodes = viewModel.episodes;
-            if (episodes.isEmpty || !episodes.any((e) => e.id == item.id)) {
-              final seriesId = item.seriesId;
-              // Matches the list on screen, which for an inlined special is the
-              // season being browsed rather than Specials.
-              final seasonId = viewModel.effectiveSeasonId ?? item.seasonId;
-              if (seriesId != null && seriesId.isNotEmpty) {
-                try {
-                  const episodeQueueFields = 'Overview,RunTimeTicks,UserData';
-                  final client = _clientForItem(item);
-                  final data = await client.itemsApi.getEpisodes(
-                    seriesId,
-                    seasonId: seasonId,
+          // An unwatched Next Up is the episode to play. The whole series
+          // list is only needed to find a special's season, so skip it.
+          final shownNextUp = viewModel.nextUp;
+          final knownNextUp =
+              !isFullyWatched &&
+                  !isFullyUnwatched &&
+                  shownNextUp != null &&
+                  !shownNextUp.isPlayed &&
+                  !isSpecialEpisode(shownNextUp)
+              ? shownNextUp
+              : null;
+          final allEpisodes = knownNextUp != null
+              ? <AggregatedItem>[]
+              : _mapRawItemsForServer(
+                  (await client.itemsApi.getEpisodes(
+                    item.id,
                     fields: episodeQueueFields,
-                  );
-                  episodes = _mapRawItemsForServer(
-                    data['Items'],
-                    item.serverId,
-                  );
-                } catch (_) {}
-              }
-            }
-            ensureLaunchStillWanted(launchSession);
+                  ))['Items'],
+                  item.serverId,
+                ).where(isEligibleNextEpisodeCandidate).toList();
 
-            if (episodes.length > 1) {
-              final playableEpisodes = episodes
-                  .where(
-                    (e) => e.id == item.id || isEligibleNextEpisodeCandidate(e),
-                  )
-                  .toList();
-              final startIndex = playableEpisodes.indexWhere(
-                (e) => e.id == item.id,
+          if (knownNextUp == null && allEpisodes.isEmpty) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(AppLocalizations.of(context).noEpisodesLoaded),
+                ),
               );
-              final idx = startIndex >= 0 ? startIndex : 0;
-              var selectedEpisode = playableEpisodes[idx];
-              selectedEpisode = await _ensureHydrated(selectedEpisode);
-              playableEpisodes[idx] = selectedEpisode;
-              ensureLaunchStillWanted(launchSession);
+            }
+            throw PlaybackStartupRecoveryAbortedException();
+          }
 
-              final episodeQueue =
-                  await _truncateQueueIfImmediateNextUnplayable(
-                    playableEpisodes,
-                    startIndex: idx,
-                  );
-              ensureLaunchStillWanted(launchSession);
+          // Resuming a watched run carries on with an episode being
+          // rewatched instead of starting over.
+          final rewatch = isFullyWatched && resume
+              ? latestRewatch(allEpisodes)
+              : null;
+          AggregatedItem targetEpisode;
+          if (knownNextUp != null) {
+            targetEpisode = knownNextUp;
+          } else if (rewatch != null) {
+            targetEpisode = rewatch;
+          } else if (isFullyWatched || isFullyUnwatched) {
+            targetEpisode = allEpisodes.firstWhere(
+              (e) => e.parentIndexNumber == 1 && e.indexNumber == 1,
+              orElse: () => allEpisodes.first,
+            );
+          } else {
+            // Next Up arrives on its own future, so fall back to whatever is part
+            // way through. First unwatched can sit behind the user, since a
+            // skipped episode or a special counts as unwatched. A Next Up
+            // marked played is stale until its refetch lands, so go on from
+            // the first unwatched episode after it.
+            final shownNextUp = viewModel.nextUp;
+            var nextUp = shownNextUp;
+            if (shownNextUp != null && shownNextUp.isPlayed) {
+              final at = allEpisodes.indexWhere((e) => e.id == shownNextUp.id);
+              nextUp = at < 0
+                  ? null
+                  : allEpisodes
+                        .skip(at + 1)
+                        .where((e) => !e.isPlayed)
+                        .firstOrNull;
+            }
+            targetEpisode =
+                nextUp ??
+                allEpisodes.firstWhere(
+                  (e) => !e.isPlayed && (e.playedPercentage ?? 0) > 0,
+                  orElse: () => allEpisodes.firstWhere(
+                    (e) => !e.isPlayed,
+                    orElse: () => allEpisodes.first,
+                  ),
+                );
+          }
 
-              // Fallback to the master item's position context if it's the target episode
-              final startPosition = resume
-                  ? ((selectedEpisode.id == item.id
-                            ? item.playbackPosition
-                            : selectedEpisode.playbackPosition) ??
-                        Duration.zero)
-                  : Duration.zero;
+          final playableSeasonEpisodes = await _seasonQueueContaining(
+            client,
+            seriesId: item.id,
+            serverId: item.serverId,
+            target: targetEpisode,
+            airedEpisodes: allEpisodes,
+            fields: episodeQueueFields,
+          );
+          final queueEpisodes = playableSeasonEpisodes.isNotEmpty
+              ? playableSeasonEpisodes
+              : <AggregatedItem>[targetEpisode];
 
-              final prerolls = await _prerollsForStart(
+          final startIndex = queueEpisodes.indexWhere(
+            (e) => e.id == targetEpisode.id,
+          );
+          final idx = startIndex >= 0 ? startIndex : 0;
+          var selectedEpisode = queueEpisodes[idx];
+          selectedEpisode = await _ensureHydrated(selectedEpisode);
+          queueEpisodes[idx] = selectedEpisode;
+
+          final seriesQueue = await _truncateQueueIfImmediateNextUnplayable(
+            queueEpisodes,
+            startIndex: idx,
+          );
+          final startPosition = resume && (rewatch != null || !isFullyWatched)
+              ? (selectedEpisode.playbackPosition ?? Duration.zero)
+              : Duration.zero;
+
+          ensureLaunchStillWanted(launchSession);
+          final prerolls = await _prerollsForStart(
+            selectedEpisode,
+            startPosition,
+            useExternalPlayer: useExternalPlayer,
+          );
+          ensureLaunchStillWanted(launchSession);
+          final dvForceTranscode =
+              context.mounted &&
+              await _shouldForceTranscodeForDolbyVision(context, [
                 selectedEpisode,
-                startPosition,
-                useExternalPlayer: useExternalPlayer,
-              );
-              ensureLaunchStillWanted(launchSession);
+              ]);
+          final directAllowed = !dvForceTranscode && !forceTranscode;
 
-              final dvForceTranscode =
-                  context.mounted &&
-                  await _shouldForceTranscodeForDolbyVision(context, [
-                    selectedEpisode,
-                  ], mediaSourceId: widget.selectedMediaSourceId);
-              final directAllowed = !dvForceTranscode && !forceTranscode;
-              await _playQueueWithPrerolls(
-                manager,
-                launchSession: launchSession,
-                queue: episodeQueue,
-                prerolls: prerolls,
-                target: selectedEpisode,
-                startIndex: idx,
-                startPosition: startPosition,
-                audioStreamIndex: audioStreamIndex,
-                subtitleStreamIndex: subtitleStreamIndex,
-                mediaSourceId: widget.selectedMediaSourceId,
-                audioSelectionExplicit: viewModel.selectedAudioIndex != null,
-                subtitleSelectionExplicit:
-                    viewModel.selectedSubtitleIndex != null,
-                directAllowed: directAllowed,
-              );
-              break;
-            }
-            continue defaultCase;
+          final epMediaStreams = _mediaStreamsForCurrentSelection(
+            selectedEpisode,
+          );
+          final epAudioStreams = epMediaStreams
+              .where((s) => s['Type'] == 'Audio')
+              .toList();
+          final epSubtitleStreams = epMediaStreams
+              .where((s) => s['Type'] == 'Subtitle')
+              .toList();
+          final epAudioStreamIndex = _effectiveAudioStreamIndex(epAudioStreams);
+          final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
+            epSubtitleStreams,
+            epAudioStreams,
+            item: selectedEpisode,
+          );
 
-          case 'Movie':
-          case 'Video':
-            if (viewModel.item?.type == 'BoxSet') {
-              final playableQueue = await _loadFolderPlayableItemsForShuffle(
-                viewModel.item!,
-                fields: 'Overview,RunTimeTicks,UserData',
-              );
-              if (playableQueue.isNotEmpty) {
-                _sortQueueByFlattenedIds(playableQueue, viewModel.flattenedIds);
-                final startIndex = playableQueue.indexWhere(
-                  (e) => e.id == item.id,
+          await _playQueueWithPrerolls(
+            manager,
+            launchSession: launchSession,
+            queue: seriesQueue,
+            prerolls: prerolls,
+            target: selectedEpisode,
+            startIndex: idx,
+            startPosition: startPosition,
+            audioStreamIndex: epAudioStreamIndex,
+            subtitleStreamIndex: epSubtitleStreamIndex,
+            directAllowed: directAllowed,
+          );
+
+        case 'Season':
+          final episodes = viewModel.episodes
+              .where(isEligibleNextEpisodeCandidate)
+              .toList();
+          if (episodes.isEmpty) {
+            throw PlaybackStartupRecoveryAbortedException();
+          }
+          final startIndex = resume
+              ? episodes.indexWhere(
+                  (e) => (e.playedPercentage ?? 0) > 0 && !e.isPlayed,
+                )
+              : episodes.indexWhere((e) => !e.isPlayed);
+          final idx = startIndex >= 0 ? startIndex : 0;
+          var selectedEpisode = episodes[idx];
+          selectedEpisode = await _ensureHydrated(selectedEpisode);
+          episodes[idx] = selectedEpisode;
+          ensureLaunchStillWanted(launchSession);
+
+          final seasonQueue = await _truncateQueueIfImmediateNextUnplayable(
+            episodes,
+            startIndex: idx,
+          );
+          final startPosition = resume
+              ? (selectedEpisode.playbackPosition ?? Duration.zero)
+              : Duration.zero;
+          ensureLaunchStillWanted(launchSession);
+          final prerolls = await _prerollsForStart(
+            selectedEpisode,
+            startPosition,
+            useExternalPlayer: useExternalPlayer,
+          );
+          ensureLaunchStillWanted(launchSession);
+          final dvForceTranscode =
+              context.mounted &&
+              await _shouldForceTranscodeForDolbyVision(context, [
+                selectedEpisode,
+              ]);
+          final directAllowed = !dvForceTranscode && !forceTranscode;
+
+          final epMediaStreams = _mediaStreamsForCurrentSelection(
+            selectedEpisode,
+          );
+          final epAudioStreams = epMediaStreams
+              .where((s) => s['Type'] == 'Audio')
+              .toList();
+          final epSubtitleStreams = epMediaStreams
+              .where((s) => s['Type'] == 'Subtitle')
+              .toList();
+          final epAudioStreamIndex = _effectiveAudioStreamIndex(epAudioStreams);
+          final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
+            epSubtitleStreams,
+            epAudioStreams,
+            item: selectedEpisode,
+          );
+
+          await _playQueueWithPrerolls(
+            manager,
+            launchSession: launchSession,
+            queue: seasonQueue,
+            prerolls: prerolls,
+            target: selectedEpisode,
+            startIndex: idx,
+            startPosition: startPosition,
+            audioStreamIndex: epAudioStreamIndex,
+            subtitleStreamIndex: epSubtitleStreamIndex,
+            directAllowed: directAllowed,
+          );
+
+        case 'Episode':
+          var episodes = viewModel.episodes;
+          if (episodes.isEmpty || !episodes.any((e) => e.id == item.id)) {
+            final seriesId = item.seriesId;
+            // Matches the list on screen, which for an inlined special is the
+            // season being browsed rather than Specials.
+            final seasonId = viewModel.effectiveSeasonId ?? item.seasonId;
+            if (seriesId != null && seriesId.isNotEmpty) {
+              try {
+                const episodeQueueFields = 'Overview,RunTimeTicks,UserData';
+                final client = _clientForItem(item);
+                final data = await client.itemsApi.getEpisodes(
+                  seriesId,
+                  seasonId: seasonId,
+                  fields: episodeQueueFields,
                 );
-                if (startIndex >= 0) {
-                  ensureLaunchStillWanted(launchSession);
-                  var targetItem = playableQueue[startIndex];
-                  targetItem = await _ensureHydrated(targetItem);
-                  playableQueue[startIndex] = targetItem;
-                  ensureLaunchStillWanted(launchSession);
-
-                  final startPosition = resume
-                      ? (targetItem.playbackPosition ??
-                            item.playbackPosition ??
-                            Duration.zero)
-                      : Duration.zero;
-                  final prerolls = await _prerollsForStart(
-                    targetItem,
-                    startPosition,
-                    useExternalPlayer: useExternalPlayer,
-                  );
-                  ensureLaunchStillWanted(launchSession);
-
-                  final selectedMediaSourceId = widget.selectedMediaSourceId;
-                  final dvForceTranscode =
-                      !isAudio &&
-                      context.mounted &&
-                      await _shouldForceTranscodeForDolbyVision(context, [
-                        targetItem,
-                      ], mediaSourceId: selectedMediaSourceId);
-                  final directAllowed = !dvForceTranscode && !forceTranscode;
-
-                  final epMediaStreams =
-                      _mediaStreamsForCurrentSelection(targetItem);
-                  final epAudioStreams = epMediaStreams
-                      .where((s) => s['Type'] == 'Audio')
-                      .toList();
-                  final epSubtitleStreams = epMediaStreams
-                      .where((s) => s['Type'] == 'Subtitle')
-                      .toList();
-                  final epAudioStreamIndex = _effectiveAudioStreamIndex(
-                    epAudioStreams,
-                  );
-                  final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
-                    epSubtitleStreams,
-                    epAudioStreams,
-                    item: targetItem,
-                  );
-
-                  await _playQueueWithPrerolls(
-                    manager,
-                    launchSession: launchSession,
-                    queue: playableQueue,
-                    prerolls: prerolls,
-                    target: targetItem,
-                    startIndex: startIndex,
-                    startPosition: startPosition,
-                    audioStreamIndex: epAudioStreamIndex,
-                    subtitleStreamIndex: epSubtitleStreamIndex,
-                    mediaSourceId: selectedMediaSourceId,
-                    audioSelectionExplicit:
-                        viewModel.selectedAudioIndex != null,
-                    subtitleSelectionExplicit:
-                        viewModel.selectedSubtitleIndex != null,
-                    directAllowed: directAllowed,
-                  );
-                  break;
-                }
-              }
+                episodes = _mapRawItemsForServer(data['Items'], item.serverId);
+              } catch (_) {}
             }
-            continue defaultCase;
+          }
+          ensureLaunchStillWanted(launchSession);
 
-          case 'BoxSet':
-            final playableQueue = await _loadFolderPlayableItemsForShuffle(
-              item,
-              fields: 'Overview,RunTimeTicks,UserData',
-            );
-            if (playableQueue.isEmpty) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      AppLocalizations.of(context).noEpisodesLoaded,
-                    ),
-                  ),
-                );
-              }
-              throw PlaybackStartupRecoveryAbortedException();
-            }
-
-            _sortQueueByFlattenedIds(playableQueue, viewModel.flattenedIds);
-
-            final (startIndex, startPosition) = _resolveQueueResumeStart(
-              playableQueue,
-              resumeRewatch: resume,
-            );
-
-            ensureLaunchStillWanted(launchSession);
-            var targetItem = playableQueue[startIndex];
-            targetItem = await _ensureHydrated(targetItem);
-            playableQueue[startIndex] = targetItem;
-            ensureLaunchStillWanted(launchSession);
-
-            final dvForceTranscode =
-                context.mounted &&
-                await _shouldForceTranscodeForDolbyVision(context, [
-                  targetItem,
-                ]);
-            final directAllowed = !dvForceTranscode && !forceTranscode;
-
-            final epMediaStreams = _mediaStreamsForCurrentSelection(targetItem);
-            final epAudioStreams = epMediaStreams
-                .where((s) => s['Type'] == 'Audio')
+          if (episodes.length > 1) {
+            final playableEpisodes = episodes
+                .where(
+                  (e) => e.id == item.id || isEligibleNextEpisodeCandidate(e),
+                )
                 .toList();
-            final epSubtitleStreams = epMediaStreams
-                .where((s) => s['Type'] == 'Subtitle')
-                .toList();
-            final epAudioStreamIndex = _effectiveAudioStreamIndex(
-              epAudioStreams,
+            final startIndex = playableEpisodes.indexWhere(
+              (e) => e.id == item.id,
             );
-            final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
-              epSubtitleStreams,
-              epAudioStreams,
-              item: targetItem,
-            );
-
-            await runPlaybackStart(
-              launchSession,
-              () => manager.playItems(
-                playableQueue,
-                startIndex: startIndex,
-                startPosition: startPosition,
-                audioStreamIndex: epAudioStreamIndex,
-                subtitleStreamIndex: epSubtitleStreamIndex,
-                audioSelectionExplicit: false,
-                subtitleSelectionExplicit: false,
-                enableDirectPlay: directAllowed,
-                enableDirectStream: directAllowed,
-              ),
-            );
-            break;
-
-          case 'MusicArtist':
-            final client = _clientForItem(item);
-            final data = await client.itemsApi.getItems(
-              artistIds: [item.id],
-              includeItemTypes: const ['Audio'],
-              sortBy: 'Album,ParentIndexNumber,IndexNumber,SortName',
-              recursive: true,
-              fields: 'PrimaryImageAspectRatio,BasicSyncInfo',
-            );
-            final tracks = _mapRawItemsForServer(data['Items'], item.serverId);
-            if (tracks.isEmpty) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(AppLocalizations.of(context).noItemsFound),
-                  ),
-                );
-              }
-              throw PlaybackStartupRecoveryAbortedException();
-            }
-            await runPlaybackStart(
-              launchSession,
-              () => manager.playItems(tracks),
-            );
-            break;
-
-          case 'MusicAlbum':
-            var tracks = viewModel.tracks;
-            if (tracks.isEmpty) {
-              final client = _clientForItem(item);
-              final data = await client.itemsApi.getItems(
-                parentId: item.id,
-                includeItemTypes: const ['Audio'],
-                sortBy: 'ParentIndexNumber,IndexNumber,SortName',
-                fields:
-                    'PrimaryImageAspectRatio,BasicSyncInfo,UserData,RunTimeTicks',
-              );
-              tracks = _mapRawItemsForServer(data['Items'], item.serverId);
-            }
-            if (tracks.isEmpty) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(AppLocalizations.of(context).noItemsFound),
-                  ),
-                );
-              }
-              throw PlaybackStartupRecoveryAbortedException();
-            }
-            int albumStartIndex = 0;
-            if (resume) {
-              final resumeIdx = tracks.indexWhere(
-                (e) =>
-                    !e.isPlayed &&
-                    ((e.playbackPosition?.inMilliseconds ?? 0) > 0 ||
-                        (e.playedPercentage ?? 0) > 0),
-              );
-              if (resumeIdx >= 0) {
-                albumStartIndex = resumeIdx;
-              }
-            }
-            // Music remembers which track was playing but starts it from the
-            // beginning, matching standard music player behavior.
-            await runPlaybackStart(
-              launchSession,
-              () => manager.playItems(tracks, startIndex: albumStartIndex),
-            );
-            break;
-
-          case 'Playlist':
-            var tracks = widget.playlistTracksOverride ?? viewModel.tracks;
-            if (tracks.isEmpty && widget.playlistTracksOverride == null) {
-              final client = _clientForItem(item);
-              final data = await client.itemsApi.getPlaylistItems(item.id);
-              tracks = _mapRawItemsForServer(data['Items'], item.serverId);
-            }
-            if (tracks.isEmpty) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(AppLocalizations.of(context).noItemsFound),
-                  ),
-                );
-              }
-              throw PlaybackStartupRecoveryAbortedException();
-            }
+            final idx = startIndex >= 0 ? startIndex : 0;
+            var selectedEpisode = playableEpisodes[idx];
+            selectedEpisode = await _ensureHydrated(selectedEpisode);
+            playableEpisodes[idx] = selectedEpisode;
             ensureLaunchStillWanted(launchSession);
 
-            // Start at the first unwatched item, or resume the one left partway
-            // through, instead of always restarting from the top.
-            final (startIndex, startPosition) = _resolveQueueResumeStart(
-              tracks,
+            final episodeQueue = await _truncateQueueIfImmediateNextUnplayable(
+              playableEpisodes,
+              startIndex: idx,
             );
+            ensureLaunchStillWanted(launchSession);
 
-            // Playlists can contain video, so honor the Dolby Vision
-            // force-transcode check before allowing direct play/stream.
-            final dvForceTranscode =
-                context.mounted &&
-                await _shouldForceTranscodeForDolbyVision(context, tracks);
-            final directAllowed = !dvForceTranscode && !forceTranscode;
-            await runPlaybackStart(
-              launchSession,
-              () => manager.playItems(
-                tracks,
-                startIndex: startIndex,
-                startPosition: startPosition,
-                enableDirectPlay: directAllowed,
-                enableDirectStream: directAllowed,
-              ),
-            );
-            break;
-
-          case 'AudioBook':
-            final client = _clientForItem(item);
-            const audioChildFields =
-                'BasicSyncInfo,PrimaryImageAspectRatio,RunTimeTicks,MediaSources,MediaSourceCount,MediaType,IndexNumber,ParentIndexNumber,Artists,AlbumArtist,Genres,Chapters,UserData';
-            bool isAudioChild(dynamic e) {
-              final childType = e is Map ? e['Type']?.toString() : null;
-              return childType == 'Audio' || childType == 'AudioBook';
-            }
-
-            // A container audiobook lists its chapters as child items, so only
-            // a folder is worth asking about. A ParentId query against a leaf
-            // times the server out, and where it answers it ignores the filter
-            // and hands back the top level libraries, which the check drops.
-            if (item.isFolder) {
-              final data = await client.itemsApi.getItems(
-                parentId: item.id,
-                includeItemTypes: const ['Audio', 'AudioBook'],
-                sortBy: 'ParentIndexNumber,IndexNumber,SortName',
-                fields: audioChildFields,
-              );
-              final rawChildren = (data['Items'] as List?) ?? const [];
-              final childItems = rawChildren.where(isAudioChild).toList();
-              if (childItems.isNotEmpty) {
-                final children = _mapRawItemsForServer(childItems, item.serverId);
-                int startIndex = 0;
-                Duration startPos = Duration.zero;
-                if (resume) {
-                  final resumeIdx = children.indexWhere(
-                    (e) =>
-                        !e.isPlayed &&
-                        ((e.playbackPosition?.inMilliseconds ?? 0) > 0 ||
-                            (e.playedPercentage ?? 0) > 0),
-                  );
-                  if (resumeIdx >= 0) {
-                    startIndex = resumeIdx;
-                    startPos =
-                        children[resumeIdx].playbackPosition ?? Duration.zero;
-                  } else {
-                    final nextUnplayed = children.indexWhere((e) => !e.isPlayed);
-                    if (nextUnplayed >= 0) {
-                      startIndex = nextUnplayed;
-                    }
-                  }
-                }
-                await runPlaybackStart(
-                  launchSession,
-                  () => manager.playItems(
-                    children,
-                    startIndex: startIndex,
-                    startPosition: startPos,
-                  ),
-                );
-                break;
-              }
-            }
-
-            // Leaf audiobook: enqueue the sibling chapters from the parent
-            // folder so the book plays through, starting at this file.
-            final parentId = item.rawData['ParentId']?.toString();
-            if (parentId != null && parentId.isNotEmpty) {
-              final siblingsRaw = await audiobookSiblingsRaw(
-                client.itemsApi,
-                parentId,
-                fields: audioChildFields,
-              );
-              final siblings = _mapRawItemsForServer(
-                siblingsRaw.where(isAudioChild).toList(),
-                item.serverId,
-              );
-              final startIndex = siblings.indexWhere((t) => t.id == item.id);
-              if (siblings.isNotEmpty && startIndex >= 0) {
-                final targetSibling = siblings[startIndex];
-                final startPos = resume
-                    ? (targetSibling.playbackPosition ??
-                          item.playbackPosition ??
-                          Duration.zero)
-                    : Duration.zero;
-                await runPlaybackStart(
-                  launchSession,
-                  () => manager.playItems(
-                    siblings,
-                    startIndex: startIndex,
-                    startPosition: startPos,
-                  ),
-                );
-                break;
-              }
-            }
-
-            continue defaultCase;
-
-          defaultCase:
-          default:
+            // Fallback to the master item's position context if it's the target episode
             final startPosition = resume
-                ? (item.playbackPosition ?? Duration.zero)
+                ? ((selectedEpisode.id == item.id
+                          ? item.playbackPosition
+                          : selectedEpisode.playbackPosition) ??
+                      Duration.zero)
                 : Duration.zero;
+
             final prerolls = await _prerollsForStart(
-              item,
+              selectedEpisode,
               startPosition,
               useExternalPlayer: useExternalPlayer,
             );
             ensureLaunchStillWanted(launchSession);
-            final selectedMediaSourceId = widget.selectedMediaSourceId;
+
             final dvForceTranscode =
-                !isAudio &&
                 context.mounted &&
                 await _shouldForceTranscodeForDolbyVision(context, [
-                  item,
-                ], mediaSourceId: selectedMediaSourceId);
+                  selectedEpisode,
+                ], mediaSourceId: widget.selectedMediaSourceId);
             final directAllowed = !dvForceTranscode && !forceTranscode;
             await _playQueueWithPrerolls(
               manager,
               launchSession: launchSession,
-              queue: <AggregatedItem>[item],
+              queue: episodeQueue,
               prerolls: prerolls,
-              target: item,
+              target: selectedEpisode,
+              startIndex: idx,
               startPosition: startPosition,
               audioStreamIndex: audioStreamIndex,
               subtitleStreamIndex: subtitleStreamIndex,
-              mediaSourceId: selectedMediaSourceId,
+              mediaSourceId: widget.selectedMediaSourceId,
               audioSelectionExplicit: viewModel.selectedAudioIndex != null,
               subtitleSelectionExplicit:
                   viewModel.selectedSubtitleIndex != null,
               directAllowed: directAllowed,
             );
-        }
-      },
-    );
+            break;
+          }
+          continue defaultCase;
+
+        case 'Movie':
+        case 'Video':
+          if (viewModel.item?.type == 'BoxSet') {
+            final playableQueue = await _loadFolderPlayableItemsForShuffle(
+              viewModel.item!,
+              fields: 'Overview,RunTimeTicks,UserData',
+            );
+            if (playableQueue.isNotEmpty) {
+              _sortQueueByFlattenedIds(playableQueue, viewModel.flattenedIds);
+              final startIndex = playableQueue.indexWhere(
+                (e) => e.id == item.id,
+              );
+              if (startIndex >= 0) {
+                ensureLaunchStillWanted(launchSession);
+                var targetItem = playableQueue[startIndex];
+                targetItem = await _ensureHydrated(targetItem);
+                playableQueue[startIndex] = targetItem;
+                ensureLaunchStillWanted(launchSession);
+
+                final startPosition = resume
+                    ? (targetItem.playbackPosition ??
+                          item.playbackPosition ??
+                          Duration.zero)
+                    : Duration.zero;
+                final prerolls = await _prerollsForStart(
+                  targetItem,
+                  startPosition,
+                  useExternalPlayer: useExternalPlayer,
+                );
+                ensureLaunchStillWanted(launchSession);
+
+                final selectedMediaSourceId = widget.selectedMediaSourceId;
+                final dvForceTranscode =
+                    !isAudio &&
+                    context.mounted &&
+                    await _shouldForceTranscodeForDolbyVision(context, [
+                      targetItem,
+                    ], mediaSourceId: selectedMediaSourceId);
+                final directAllowed = !dvForceTranscode && !forceTranscode;
+
+                final epMediaStreams = _mediaStreamsForCurrentSelection(
+                  targetItem,
+                );
+                final epAudioStreams = epMediaStreams
+                    .where((s) => s['Type'] == 'Audio')
+                    .toList();
+                final epSubtitleStreams = epMediaStreams
+                    .where((s) => s['Type'] == 'Subtitle')
+                    .toList();
+                final epAudioStreamIndex = _effectiveAudioStreamIndex(
+                  epAudioStreams,
+                );
+                final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
+                  epSubtitleStreams,
+                  epAudioStreams,
+                  item: targetItem,
+                );
+
+                await _playQueueWithPrerolls(
+                  manager,
+                  launchSession: launchSession,
+                  queue: playableQueue,
+                  prerolls: prerolls,
+                  target: targetItem,
+                  startIndex: startIndex,
+                  startPosition: startPosition,
+                  audioStreamIndex: epAudioStreamIndex,
+                  subtitleStreamIndex: epSubtitleStreamIndex,
+                  mediaSourceId: selectedMediaSourceId,
+                  audioSelectionExplicit: viewModel.selectedAudioIndex != null,
+                  subtitleSelectionExplicit:
+                      viewModel.selectedSubtitleIndex != null,
+                  directAllowed: directAllowed,
+                );
+                break;
+              }
+            }
+          }
+          continue defaultCase;
+
+        case 'BoxSet':
+          final playableQueue = await _loadFolderPlayableItemsForShuffle(
+            item,
+            fields: 'Overview,RunTimeTicks,UserData',
+          );
+          if (playableQueue.isEmpty) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(AppLocalizations.of(context).noEpisodesLoaded),
+                ),
+              );
+            }
+            throw PlaybackStartupRecoveryAbortedException();
+          }
+
+          _sortQueueByFlattenedIds(playableQueue, viewModel.flattenedIds);
+
+          final (startIndex, startPosition) = _resolveQueueResumeStart(
+            playableQueue,
+            resumeRewatch: resume,
+          );
+
+          ensureLaunchStillWanted(launchSession);
+          var targetItem = playableQueue[startIndex];
+          targetItem = await _ensureHydrated(targetItem);
+          playableQueue[startIndex] = targetItem;
+          ensureLaunchStillWanted(launchSession);
+
+          final dvForceTranscode =
+              context.mounted &&
+              await _shouldForceTranscodeForDolbyVision(context, [targetItem]);
+          final directAllowed = !dvForceTranscode && !forceTranscode;
+
+          final epMediaStreams = _mediaStreamsForCurrentSelection(targetItem);
+          final epAudioStreams = epMediaStreams
+              .where((s) => s['Type'] == 'Audio')
+              .toList();
+          final epSubtitleStreams = epMediaStreams
+              .where((s) => s['Type'] == 'Subtitle')
+              .toList();
+          final epAudioStreamIndex = _effectiveAudioStreamIndex(epAudioStreams);
+          final epSubtitleStreamIndex = _effectiveSubtitleStreamIndex(
+            epSubtitleStreams,
+            epAudioStreams,
+            item: targetItem,
+          );
+
+          await runPlaybackStart(
+            launchSession,
+            () => manager.playItems(
+              playableQueue,
+              startIndex: startIndex,
+              startPosition: startPosition,
+              audioStreamIndex: epAudioStreamIndex,
+              subtitleStreamIndex: epSubtitleStreamIndex,
+              audioSelectionExplicit: false,
+              subtitleSelectionExplicit: false,
+              enableDirectPlay: directAllowed,
+              enableDirectStream: directAllowed,
+            ),
+          );
+          break;
+
+        case 'MusicArtist':
+          final client = _clientForItem(item);
+          final data = await client.itemsApi.getItems(
+            artistIds: [item.id],
+            includeItemTypes: const ['Audio'],
+            sortBy: 'Album,ParentIndexNumber,IndexNumber,SortName',
+            recursive: true,
+            fields: 'PrimaryImageAspectRatio,BasicSyncInfo',
+          );
+          final tracks = _mapRawItemsForServer(data['Items'], item.serverId);
+          if (tracks.isEmpty) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(AppLocalizations.of(context).noItemsFound),
+                ),
+              );
+            }
+            throw PlaybackStartupRecoveryAbortedException();
+          }
+          await runPlaybackStart(
+            launchSession,
+            () => manager.playItems(tracks),
+          );
+          break;
+
+        case 'MusicAlbum':
+          var tracks = viewModel.tracks;
+          if (tracks.isEmpty) {
+            final client = _clientForItem(item);
+            final data = await client.itemsApi.getItems(
+              parentId: item.id,
+              includeItemTypes: const ['Audio'],
+              sortBy: 'ParentIndexNumber,IndexNumber,SortName',
+              fields:
+                  'PrimaryImageAspectRatio,BasicSyncInfo,UserData,RunTimeTicks',
+            );
+            tracks = _mapRawItemsForServer(data['Items'], item.serverId);
+          }
+          if (tracks.isEmpty) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(AppLocalizations.of(context).noItemsFound),
+                ),
+              );
+            }
+            throw PlaybackStartupRecoveryAbortedException();
+          }
+          int albumStartIndex = 0;
+          if (resume) {
+            final resumeIdx = tracks.indexWhere(
+              (e) =>
+                  !e.isPlayed &&
+                  ((e.playbackPosition?.inMilliseconds ?? 0) > 0 ||
+                      (e.playedPercentage ?? 0) > 0),
+            );
+            if (resumeIdx >= 0) {
+              albumStartIndex = resumeIdx;
+            }
+          }
+          // Music remembers which track was playing but starts it from the
+          // beginning, matching standard music player behavior.
+          await runPlaybackStart(
+            launchSession,
+            () => manager.playItems(tracks, startIndex: albumStartIndex),
+          );
+          break;
+
+        case 'Playlist':
+          var tracks = widget.playlistTracksOverride ?? viewModel.tracks;
+          if (tracks.isEmpty && widget.playlistTracksOverride == null) {
+            final client = _clientForItem(item);
+            final data = await client.itemsApi.getPlaylistItems(item.id);
+            tracks = _mapRawItemsForServer(data['Items'], item.serverId);
+          }
+          if (tracks.isEmpty) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(AppLocalizations.of(context).noItemsFound),
+                ),
+              );
+            }
+            throw PlaybackStartupRecoveryAbortedException();
+          }
+          ensureLaunchStillWanted(launchSession);
+
+          // Start at the first unwatched item, or resume the one left partway
+          // through, instead of always restarting from the top.
+          final (startIndex, startPosition) = _resolveQueueResumeStart(tracks);
+
+          // Playlists can contain video, so honor the Dolby Vision
+          // force-transcode check before allowing direct play/stream.
+          final dvForceTranscode =
+              context.mounted &&
+              await _shouldForceTranscodeForDolbyVision(context, tracks);
+          final directAllowed = !dvForceTranscode && !forceTranscode;
+          await runPlaybackStart(
+            launchSession,
+            () => manager.playItems(
+              tracks,
+              startIndex: startIndex,
+              startPosition: startPosition,
+              enableDirectPlay: directAllowed,
+              enableDirectStream: directAllowed,
+            ),
+          );
+          break;
+
+        case 'AudioBook':
+          final client = _clientForItem(item);
+          const audioChildFields =
+              'BasicSyncInfo,PrimaryImageAspectRatio,RunTimeTicks,MediaSources,MediaSourceCount,MediaType,IndexNumber,ParentIndexNumber,Artists,AlbumArtist,Genres,Chapters,UserData';
+          bool isAudioChild(dynamic e) {
+            final childType = e is Map ? e['Type']?.toString() : null;
+            return childType == 'Audio' || childType == 'AudioBook';
+          }
+
+          // A container audiobook lists its chapters as child items, so only
+          // a folder is worth asking about. A ParentId query against a leaf
+          // times the server out, and where it answers it ignores the filter
+          // and hands back the top level libraries, which the check drops.
+          if (item.isFolder) {
+            final data = await client.itemsApi.getItems(
+              parentId: item.id,
+              includeItemTypes: const ['Audio', 'AudioBook'],
+              sortBy: 'ParentIndexNumber,IndexNumber,SortName',
+              fields: audioChildFields,
+            );
+            final rawChildren = (data['Items'] as List?) ?? const [];
+            final childItems = rawChildren.where(isAudioChild).toList();
+            if (childItems.isNotEmpty) {
+              final children = _mapRawItemsForServer(childItems, item.serverId);
+              int startIndex = 0;
+              Duration startPos = Duration.zero;
+              if (resume) {
+                final resumeIdx = children.indexWhere(
+                  (e) =>
+                      !e.isPlayed &&
+                      ((e.playbackPosition?.inMilliseconds ?? 0) > 0 ||
+                          (e.playedPercentage ?? 0) > 0),
+                );
+                if (resumeIdx >= 0) {
+                  startIndex = resumeIdx;
+                  startPos =
+                      children[resumeIdx].playbackPosition ?? Duration.zero;
+                } else {
+                  final nextUnplayed = children.indexWhere((e) => !e.isPlayed);
+                  if (nextUnplayed >= 0) {
+                    startIndex = nextUnplayed;
+                  }
+                }
+              }
+              await runPlaybackStart(
+                launchSession,
+                () => manager.playItems(
+                  children,
+                  startIndex: startIndex,
+                  startPosition: startPos,
+                ),
+              );
+              break;
+            }
+          }
+
+          // Leaf audiobook: enqueue the sibling chapters from the parent
+          // folder so the book plays through, starting at this file.
+          final parentId = item.rawData['ParentId']?.toString();
+          if (parentId != null && parentId.isNotEmpty) {
+            final siblingsRaw = await audiobookSiblingsRaw(
+              client.itemsApi,
+              parentId,
+              fields: audioChildFields,
+            );
+            final siblings = _mapRawItemsForServer(
+              siblingsRaw.where(isAudioChild).toList(),
+              item.serverId,
+            );
+            final startIndex = siblings.indexWhere((t) => t.id == item.id);
+            if (siblings.isNotEmpty && startIndex >= 0) {
+              final targetSibling = siblings[startIndex];
+              final startPos = resume
+                  ? (targetSibling.playbackPosition ??
+                        item.playbackPosition ??
+                        Duration.zero)
+                  : Duration.zero;
+              await runPlaybackStart(
+                launchSession,
+                () => manager.playItems(
+                  siblings,
+                  startIndex: startIndex,
+                  startPosition: startPos,
+                ),
+              );
+              break;
+            }
+          }
+
+          continue defaultCase;
+
+        defaultCase:
+        default:
+          final startPosition = resume
+              ? (item.playbackPosition ?? Duration.zero)
+              : Duration.zero;
+          final prerolls = await _prerollsForStart(
+            item,
+            startPosition,
+            useExternalPlayer: useExternalPlayer,
+          );
+          ensureLaunchStillWanted(launchSession);
+          final selectedMediaSourceId = widget.selectedMediaSourceId;
+          final dvForceTranscode =
+              !isAudio &&
+              context.mounted &&
+              await _shouldForceTranscodeForDolbyVision(context, [
+                item,
+              ], mediaSourceId: selectedMediaSourceId);
+          final directAllowed = !dvForceTranscode && !forceTranscode;
+          await _playQueueWithPrerolls(
+            manager,
+            launchSession: launchSession,
+            queue: <AggregatedItem>[item],
+            prerolls: prerolls,
+            target: item,
+            startPosition: startPosition,
+            audioStreamIndex: audioStreamIndex,
+            subtitleStreamIndex: subtitleStreamIndex,
+            mediaSourceId: selectedMediaSourceId,
+            audioSelectionExplicit: viewModel.selectedAudioIndex != null,
+            subtitleSelectionExplicit: viewModel.selectedSubtitleIndex != null,
+            directAllowed: directAllowed,
+          );
+      }
+    });
 
     await _pushPlayerRouteWhileStartingPlayback(
       context,
@@ -11334,9 +11278,8 @@ class DetailActionButtonsState extends State<DetailActionButtons> {
         messenger,
         SnackBar(
           content: Text(
-            AppLocalizations.of(
-              context,
-            ).noRemoteSubtitlesFound(languages.join(', ')),
+            AppLocalizations.of(context)
+                .noRemoteSubtitlesFound(languages.join(', ')),
           ),
         ),
       );
@@ -11860,17 +11803,15 @@ Future<_DolbyVisionPlayDecision?> _showDolbyVisionFallbackDecisionDialog(
               FocusableButton(
                 autofocus: true,
                 onPressed: () {
-                  Navigator.of(
-                    dialogContext,
-                  ).pop(DolbyVisionFallbackBehavior.hdr10Fallback);
+                  Navigator.of(dialogContext)
+                      .pop(DolbyVisionFallbackBehavior.hdr10Fallback);
                 },
                 child: Text(l10n.playHdr10Fallback),
               ),
               FocusableButton(
                 onPressed: () {
-                  Navigator.of(
-                    dialogContext,
-                  ).pop(DolbyVisionFallbackBehavior.transcode);
+                  Navigator.of(dialogContext)
+                      .pop(DolbyVisionFallbackBehavior.transcode);
                 },
                 child: Text(l10n.requestTranscode),
               ),
@@ -12391,9 +12332,8 @@ class _DownloadButtonState extends State<_DownloadButton> {
 
     final sizeLabel = label(formatBytes(totalBytes));
     if (knownCount == items.length) return sizeLabel;
-    final unknown = AppLocalizations.of(
-      context,
-    ).downloadEstimateUnknownCount(items.length - knownCount);
+    final unknown = AppLocalizations.of(context)
+        .downloadEstimateUnknownCount(items.length - knownCount);
     return '$sizeLabel ($unknown)';
   }
 
@@ -12511,9 +12451,8 @@ class _DownloadButtonState extends State<_DownloadButton> {
             activeColor: const Color(0xFFD32F2F),
             onPressed: () {
               if (downloadError.isNotEmpty) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(downloadError)));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text(downloadError)));
               }
               _showDownloadOptions(context, downloadService);
             },
@@ -12559,10 +12498,8 @@ class _DownloadButtonState extends State<_DownloadButton> {
     padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
     child: Text(
       text,
-      style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
-        color: Colors.white,
-        fontWeight: FontWeight.bold,
-      ),
+      style: Theme.of(sheetContext).textTheme.titleMedium
+          ?.copyWith(color: Colors.white, fontWeight: FontWeight.bold),
     ),
   );
 
@@ -12737,7 +12674,12 @@ class _DownloadButtonState extends State<_DownloadButton> {
     // restores focus to the Download button rather than to a disposed row.
     if (!context.mounted) return;
     if (autoChosen) {
-      await _toggleAutoDownload(context, item, autoDownloads!, existing: subscription);
+      await _toggleAutoDownload(
+        context,
+        item,
+        autoDownloads!,
+        existing: subscription,
+      );
       return;
     }
     if (chosen == null) return;
@@ -13141,9 +13083,8 @@ class _DownloadButtonState extends State<_DownloadButton> {
     final String message;
     if (items != null) {
       if (items.isEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.noEpisodesLoaded)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(l10n.noEpisodesLoaded)));
         return;
       }
       service.downloadItems(items, quality: quality, ownerId: item.id);
@@ -14336,8 +14277,8 @@ class _SpotlightOverflowTileState extends State<_SpotlightOverflowTile> {
     final iconColor = showHighlight
         ? (isTv ? focusedFg : AppColorScheme.accent)
         : (action.isActive
-            ? (action.activeColor ?? AppColorScheme.accent)
-            : Colors.white.withValues(alpha: 0.85));
+              ? (action.activeColor ?? AppColorScheme.accent)
+              : Colors.white.withValues(alpha: 0.85));
 
     // The plain icon first. The builders draw for the button row, where the
     // rating one pairs a thumb up and down and the star one part fills, and
@@ -14384,15 +14325,15 @@ class _SpotlightOverflowTileState extends State<_SpotlightOverflowTile> {
               decoration: BoxDecoration(
                 color: showHighlight
                     ? (isTv
-                        ? focusBg
-                        : AppColorScheme.accent.withValues(alpha: 0.16))
+                          ? focusBg
+                          : AppColorScheme.accent.withValues(alpha: 0.16))
                     : Colors.transparent,
                 borderRadius: AppRadius.circular(10),
                 border: Border.all(
                   color: showHighlight
                       ? (isTv
-                          ? focusColor
-                          : AppColorScheme.accent.withValues(alpha: 0.6))
+                            ? focusColor
+                            : AppColorScheme.accent.withValues(alpha: 0.6))
                       : Colors.white.withValues(alpha: 0.15),
                   width: showHighlight ? 1.5 : 1.0,
                 ),
@@ -14415,7 +14356,9 @@ class _SpotlightOverflowTileState extends State<_SpotlightOverflowTile> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: textColor,
-                        fontWeight: action.isActive ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: action.isActive
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         fontSize: 15,
                       ),
                     ),
@@ -14483,12 +14426,7 @@ class DetailCastRow extends StatelessWidget {
         scrollDirection: Axis.horizontal,
         clipBehavior: Clip.none,
         // The ring around each avatar adds the other 3.5.
-        padding: const EdgeInsets.fromLTRB(
-          4,
-          _kDetailRowTopInset - 3.5,
-          4,
-          12,
-        ),
+        padding: const EdgeInsets.fromLTRB(4, _kDetailRowTopInset - 3.5, 4, 12),
         itemCount: people.length,
         separatorBuilder: (_, _) =>
             SizedBox(width: isMobile ? 12 : 16 * desktopScale),
@@ -14766,11 +14704,7 @@ class DetailSimilarRow extends StatelessWidget {
             itemType: item.type,
             imageOverlays: [
               if (isSeerrItem)
-                const Positioned(
-                  top: 4,
-                  right: 4,
-                  child: SeerrBadge(size: 18),
-                ),
+                const Positioned(top: 4, right: 4, child: SeerrBadge(size: 18)),
             ],
             focusNode: index == 0 ? firstItemFocusNode : null,
             onKeyEvent: onItemKeyEvent == null
@@ -14787,10 +14721,7 @@ class DetailSimilarRow extends StatelessWidget {
                 final tmdbId = item.tmdbId;
                 final targetId = (tmdbId != null && tmdbId.isNotEmpty)
                     ? tmdbId
-                    : item.id.replaceAll(
-                        RegExp(r'^tmdb:(?:movie:|tv:)?'),
-                        '',
-                      );
+                    : item.id.replaceAll(RegExp(r'^tmdb:(?:movie:|tv:)?'), '');
                 context.push(
                   Destinations.seerrMedia(
                     targetId,
@@ -16015,7 +15946,8 @@ class DetailSeasonsRow extends StatelessWidget {
                   child: PosterBadgeCorners(
                     itemId: season.id,
                     scale: 0.85,
-                    top: (hasSeerrBanner ? kSeerrStatusBannerHeight : 0) +
+                    top:
+                        (hasSeerrBanner ? kSeerrStatusBannerHeight : 0) +
                         (season.isPlayed || (season.unplayedItemCount ?? 0) > 0
                             ? 34
                             : 6),
@@ -16163,9 +16095,8 @@ class _EpisodesRow extends StatelessWidget {
     // from overflowing the row and clipping the labels.
     final imageHeight = isMobile ? 100.0 : 124 * desktopScale;
     final labelStyle = Theme.of(context).textTheme.bodySmall;
-    final labelLine = MediaQuery.textScalerOf(
-      context,
-    ).scale((labelStyle?.fontSize ?? 12) * (labelStyle?.height ?? 1.4));
+    final labelLine = MediaQuery.textScalerOf(context)
+        .scale((labelStyle?.fontSize ?? 12) * (labelStyle?.height ?? 1.4));
 
     return SizedBox(
       height: _kDetailRowTopInset + imageHeight + 10 + labelLine + 6,
@@ -16175,8 +16106,7 @@ class _EpisodesRow extends StatelessWidget {
         clipBehavior: Clip.none,
         padding: const EdgeInsets.only(top: _kDetailRowTopInset),
         itemCount: episodes.length,
-        separatorBuilder: (_, _) =>
-            SizedBox(width: gap(isMobile: isMobile)),
+        separatorBuilder: (_, _) => SizedBox(width: gap(isMobile: isMobile)),
         itemBuilder: (context, index) {
           final ep = episodes[index];
           final isCurrent = ep.id == currentEpisodeId;
@@ -16375,7 +16305,8 @@ class _EpisodeListCardState extends State<_EpisodeListCard>
                             child: PosterBadgeCorners(
                               itemId: ep.id,
                               scale: 0.8,
-                              top: ep.isPlayed && (ep.playedPercentage ?? 0) == 0
+                              top:
+                                  ep.isPlayed && (ep.playedPercentage ?? 0) == 0
                                   ? 30
                                   : 6,
                               bottom: (ep.playedPercentage ?? 0) > 0 ? 12 : 6,
@@ -16463,8 +16394,9 @@ class _EpisodeListCardState extends State<_EpisodeListCard>
                                       .copyWith(
                                         color: isNeon
                                             ? const Color(0xFF00FFFF)
-                                            : AppColorScheme.accent
-                                                  .withValues(alpha: 0.7),
+                                            : AppColorScheme.accent.withValues(
+                                                alpha: 0.7,
+                                              ),
                                         width: 1.5,
                                       ),
                                 ),
@@ -16627,13 +16559,18 @@ class DetailNextUpCardState extends State<DetailNextUpCard>
                             Positioned(
                               top: 6,
                               left: 6,
-                              child: PosterBadges(itemId: episode.id, scale: 0.8),
+                              child: PosterBadges(
+                                itemId: episode.id,
+                                scale: 0.8,
+                              ),
                             ),
                             Positioned.fill(
                               child: PosterBadgeCorners(
                                 itemId: episode.id,
                                 scale: 0.8,
-                                bottom: (episode.playedPercentage ?? 0) > 0 ? 12 : 6,
+                                bottom: (episode.playedPercentage ?? 0) > 0
+                                    ? 12
+                                    : 6,
                               ),
                             ),
                           ],
@@ -16920,7 +16857,10 @@ class DetailEpisodeCardState extends State<DetailEpisodeCard>
                                       filled: true,
                                       padding: const EdgeInsets.only(bottom: 4),
                                     ),
-                                    PosterBadges(itemId: episode.id, scale: 0.8),
+                                    PosterBadges(
+                                      itemId: episode.id,
+                                      scale: 0.8,
+                                    ),
                                   ],
                                 ),
                               ),

@@ -33,7 +33,7 @@ void main() {
   test('several count the open ones and name the one moving', () {
     final s = requestsSummary([
       _r('1', RequestStage.preparing, 'Paprika'),
-      _r('2', RequestStage.searching, 'Ruptura', tv: true),
+      _r('2', RequestStage.queued, 'Ruptura', tv: true),
       _r('3', RequestStage.ready, 'Chihiro'),
     ], _t)!;
     expect(s.title, '2 a caminho');
@@ -53,7 +53,7 @@ void main() {
   test('a batch of new requests shares one alert', () {
     final g = groupedRequestAlert([
       for (var i = 1; i <= 4; i++)
-        RequestProgressEvent(_r('$i', RequestStage.requested, 'T$i')),
+        RequestProgressEvent(_r('$i', RequestStage.queued, 'T$i')),
     ], _t)!;
     expect(g.headline, '4 pedidos recebidos');
     expect(g.body, 'T1, T2 e mais 2');
@@ -63,11 +63,11 @@ void main() {
     final g = groupedRequestAlert([
       RequestProgressEvent(
         _r('1', RequestStage.ready, 'A'),
-        previous: RequestStage.arriving,
+        previous: RequestStage.preparing,
       ),
       RequestProgressEvent(
         _r('2', RequestStage.ready, 'B'),
-        previous: RequestStage.arriving,
+        previous: RequestStage.preparing,
       ),
     ], _t)!;
     expect(g.headline, '2 filmes prontos');
@@ -78,12 +78,12 @@ void main() {
     expect(
       groupedRequestAlert([
         RequestProgressEvent(
-          _r('1', RequestStage.searching, 'A'),
-          previous: RequestStage.requested,
+          _r('1', RequestStage.queued, 'A'),
+          previous: RequestStage.queued,
         ),
         RequestProgressEvent(
           _r('1', RequestStage.preparing, 'A'),
-          previous: RequestStage.searching,
+          previous: RequestStage.queued,
         ),
       ], _t),
       isNull,
@@ -94,9 +94,9 @@ void main() {
     final g = groupedRequestAlert([
       RequestProgressEvent(
         _r('1', RequestStage.ready, 'A'),
-        previous: RequestStage.arriving,
+        previous: RequestStage.preparing,
       ),
-      RequestProgressEvent(_r('2', RequestStage.requested, 'B')),
+      RequestProgressEvent(_r('2', RequestStage.queued, 'B')),
     ], _t)!;
     expect(g.headline, '2 pedidos');
     expect(g.body, '1 pronto · 1 recebido');

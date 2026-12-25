@@ -6,8 +6,11 @@ class _Items extends Fake implements ItemsApi {
   Map<String, dynamic> userData = const {'Played': false};
 
   @override
-  Future<Map<String, dynamic>> getItem(String itemId, {String? mediaSourceId, String? fields}) async =>
-      {'Id': itemId, 'UserData': userData};
+  Future<Map<String, dynamic>> getItem(
+    String itemId, {
+    String? mediaSourceId,
+    String? fields,
+  }) async => {'Id': itemId, 'UserData': userData};
 }
 
 class _Client extends Fake implements MediaServerClient {
@@ -60,17 +63,24 @@ void main() {
   tearDown(() => s.dispose());
 
   test('a finished request leaves the capsule after an hour and the row after a day', () {
-    s.apply([_open('1'), _ready('2', 129, const Duration(hours: 2)), _ready('3', 5, const Duration(hours: 25))]);
+    s.apply([
+      _open('1'),
+      _ready('2', 129, const Duration(hours: 2)),
+      _ready('3', 5, const Duration(hours: 25)),
+    ]);
     expect(s.visibleInCapsule.map((r) => r.id), ['1']);
     expect(s.visible.map((r) => r.id), ['1', '2']);
   });
 
-  test('opening the title clears a finished request but not one on its way', () {
-    s.apply([_open('1'), _ready('2', 129, const Duration(minutes: 5))]);
-    s.dismissTitle(tmdbId: 1);
-    s.dismissTitle(tmdbId: 129);
-    expect(s.visible.map((r) => r.id), ['1']);
-  });
+  test(
+    'opening the title clears a finished request but not one on its way',
+    () {
+      s.apply([_open('1'), _ready('2', 129, const Duration(minutes: 5))]);
+      s.dismissTitle(tmdbId: 1);
+      s.dismissTitle(tmdbId: 129);
+      expect(s.visible.map((r) => r.id), ['1']);
+    },
+  );
 
   test('starting to watch the library copy clears it', () async {
     s.apply([_ready('2', 129, const Duration(minutes: 5))]);

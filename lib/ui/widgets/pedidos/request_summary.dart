@@ -5,10 +5,8 @@ import '../../../data/services/pedidos/request_progress.dart';
 String _count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
 
 String _shortStep(RequestStage s) => switch (s) {
-  RequestStage.requested => 'pedido',
-  RequestStage.searching => 'procurando',
+  RequestStage.queued => 'na fila',
   RequestStage.preparing => 'preparando',
-  RequestStage.arriving => 'chegando',
   RequestStage.ready => 'pronto',
   RequestStage.comingSoon => 'em breve',
   RequestStage.needsAttention => 'precisa de atenção',

@@ -14,12 +14,12 @@ import 'package:server_core/server_core.dart';
 /// The port the homelab companion API listens on, next to the media server's.
 const int homelabCompanionPort = 8097;
 
-/// Where a request stands, in the words the viewer sees.
+/// Where a request stands. Three steps the viewer sees: in the queue,
+/// being prepared, ready. Older servers sent five finer steps; they map onto
+/// these three (an item merely queued used to be reported as "busca").
 enum RequestStage {
-  requested('pedido'),
-  searching('busca'),
+  queued('fila'),
   preparing('preparo'),
-  arriving('biblioteca'),
   ready('pronto'),
   comingSoon('em_breve'),
   needsAttention('atencao');
@@ -27,15 +27,42 @@ enum RequestStage {
   const RequestStage(this.wire);
   final String wire;
 
-  static RequestStage fromWire(Object? s) => RequestStage.values.firstWhere(
-    (e) => e.wire == s,
-    orElse: () => RequestStage.requested,
-  );
+  static RequestStage fromWire(Object? s) => switch (s) {
+    'pedido' || 'busca' => queued,
+    'biblioteca' => preparing,
+    _ => RequestStage.values.firstWhere(
+      (e) => e.wire == s,
+      orElse: () => queued,
+    ),
+  };
 
-  /// The four steps the progress bar walks through, ready being the end.
-  static const steps = [requested, searching, preparing, arriving];
+  /// The steps the progress bar walks through, ready being the last.
+  static const steps = [queued, preparing, ready];
 
   bool get isOpen => this != ready;
+}
+
+/// What is really happening while a request is being prepared, when known.
+enum RequestStep {
+  searching('procurando'),
+  downloading('baixando'),
+  arriving('biblioteca');
+
+  const RequestStep(this.wire);
+  final String wire;
+
+  static RequestStep? fromWire(Object? s) {
+    for (final e in values) {
+      if (e.wire == s) return e;
+    }
+    return null;
+  }
+
+  String get label => switch (this) {
+    searching => 'Procurando uma versão',
+    downloading => 'Baixando na nuvem',
+    arriving => 'Adicionando à biblioteca',
+  };
 }
 
 class RequestProgress {
@@ -44,13 +71,23 @@ class RequestProgress {
   final int tmdbId;
   final String title;
   final RequestStage stage;
+  final RequestStep? step;
   final String text;
   final String? detail;
 
-  /// 0..1 while a download that wasn't cached runs, null otherwise.
+  /// 0..1 only while a download is measured, null otherwise. Never guessed.
   final double? fraction;
+
+  /// The version chosen at request time, in plain words ("1080p HEVC · 5 GB").
+  final String? version;
+
+  /// The current step is taking longer than usual.
+  final bool slow;
   final bool hasPortugueseSubtitle;
   final Map<RequestStage, DateTime> times;
+
+  /// When the request was made.
+  final DateTime? requestedAt;
 
   const RequestProgress({
     required this.id,
@@ -63,6 +100,10 @@ class RequestProgress {
     required this.fraction,
     required this.hasPortugueseSubtitle,
     required this.times,
+    this.step,
+    this.version,
+    this.slow = false,
+    this.requestedAt,
   });
 
   static RequestProgress? fromJson(Object? json) {
@@ -71,38 +112,67 @@ class RequestProgress {
     final tmdb = int.tryParse('${json['tmdb'] ?? ''}');
     if (id is! String || tmdb == null) return null;
     final times = <RequestStage, DateTime>{};
+    DateTime? requestedAt;
     final raw = json['horarios'];
     if (raw is Map) {
       raw.forEach((k, v) {
-        final t = v is String ? DateTime.tryParse(v) : null;
-        if (t != null) times[RequestStage.fromWire(k)] = t.toLocal();
+        final t = v is String ? DateTime.tryParse(v)?.toLocal() : null;
+        if (t == null) return;
+        if (k == 'pedido') requestedAt = t;
+        // old servers: the queue began at "busca" (or at the request itself),
+        // preparing at "preparo"; keep the earliest time for each step.
+        final st = switch (k) {
+          'pedido' || 'busca' || 'fila' => RequestStage.queued,
+          'preparo' || 'biblioteca' => RequestStage.preparing,
+          _ => RequestStage.fromWire(k),
+        };
+        final had = times[st];
+        if (had == null || t.isBefore(had)) times[st] = t;
       });
     }
+    final etapa = json['etapa'];
     final p = json['progresso'];
+    final v = json['versao'];
     return RequestProgress(
       id: id,
       isTv: json['tipo'] == 'show' || json['tipo'] == 'tv',
       tmdbId: tmdb,
       title: (json['titulo'] as String?) ?? '',
-      stage: RequestStage.fromWire(json['etapa']),
+      stage: RequestStage.fromWire(etapa),
+      step:
+          RequestStep.fromWire(json['passo']) ??
+          (etapa == 'biblioteca' ? RequestStep.arriving : null),
       text: (json['texto'] as String?) ?? '',
       detail: json['detalhe'] as String?,
       fraction: p is num ? p.toDouble().clamp(0.0, 1.0) : null,
+      version: v is String && v.trim().isNotEmpty ? v.trim() : null,
+      slow: json['lento'] == true,
       hasPortugueseSubtitle: json['legenda_ptbr'] == true,
       times: times,
+      requestedAt: requestedAt,
     );
   }
 
-  /// How far along the whole request is, 0..1, for rings and bars.
+  /// Since when the request is in its current step.
+  DateTime? get since => times[stage];
+
+  /// Whether the ring and bar can show a real amount: done, or a measured
+  /// download. Otherwise they show that something is going on, not how much.
+  bool get isMeasured => stage == RequestStage.ready || fraction != null;
+
+  /// How far along the whole request is, 0..1, counting only what is known:
+  /// finished steps, plus a measured download. Never a guessed middle.
   double get overall {
     if (stage == RequestStage.ready) return 1;
     final i = RequestStage.steps.indexOf(stage);
     if (i < 0) return 0;
-    final inside = fraction ?? 0.45;
-    return ((i + inside) / RequestStage.steps.length).clamp(0.0, 1.0);
+    return ((i + (fraction ?? 0)) / (RequestStage.steps.length - 1)).clamp(
+      0.0,
+      1.0,
+    );
   }
 
-  String get displayTitle => title.isEmpty ? 'Seu pedido' : title;
+  String get displayTitle => title.isEmpty ? 'Pedido' : title;
 }
 
 /// What a change in a request should tell the viewer, if anything.
@@ -250,7 +320,9 @@ class RequestProgressService extends ChangeNotifier {
     var changed = false;
     for (final r in _requests) {
       final id = _libraryIds[r.id];
-      if (r.stage != RequestStage.ready || id == null || _started.contains(r.id)) {
+      if (r.stage != RequestStage.ready ||
+          id == null ||
+          _started.contains(r.id)) {
         continue;
       }
       if (!(r.times[RequestStage.ready] ?? DateTime(0)).isAfter(
@@ -375,9 +447,14 @@ class RequestProgressService extends ChangeNotifier {
   void apply(List<RequestProgress> list) => _apply(list);
 
   void _apply(List<RequestProgress> list) {
+    // The minute counts for open requests too, so "há 5 min" keeps up.
+    final minute = DateTime.now().minute;
+    String key(RequestProgress r) =>
+        '${r.id}${r.stage.wire}${r.step?.wire}${r.fraction}${r.slow}'
+        '${r.version}${r.hasPortugueseSubtitle}${r.stage.isOpen ? minute : ''}';
     final changed = !listEquals(
-      [for (final r in _requests) '${r.id}${r.stage.wire}${r.fraction}${r.hasPortugueseSubtitle}'],
-      [for (final r in list) '${r.id}${r.stage.wire}${r.fraction}${r.hasPortugueseSubtitle}'],
+      [for (final r in _requests) key(r)],
+      [for (final r in list) key(r)],
     );
     _requests = list;
     for (final r in list) {

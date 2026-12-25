@@ -37,31 +37,61 @@ const _kOkText = Color(0xFFB9F5D0);
 
 /// One color per step, the same everywhere the step shows.
 Color requestStageColor(RequestStage s) => switch (s) {
-  RequestStage.requested => const Color(0xFF9AA3B2),
-  RequestStage.searching => const Color(0xFF4F8CFF),
-  RequestStage.preparing => const Color(0xFFF0A030),
-  RequestStage.arriving => const Color(0xFFA97CFF),
+  RequestStage.queued => const Color(0xFF8FA6C8),
+  RequestStage.preparing => const Color(0xFF4F8CFF),
   RequestStage.ready => const Color(0xFF34C759),
   RequestStage.comingSoon => const Color(0xFF9AA3B2),
   RequestStage.needsAttention => const Color(0xFFE5883A),
 };
 
-/// "3 de 4" while on its way, nothing once done or off the path.
-String? requestStepOf(RequestProgress r) {
-  final i = RequestStage.steps.indexOf(r.stage);
-  return i < 0 ? null : '${i + 1} de ${RequestStage.steps.length}';
-}
+const _kSlow = Color(0xFFFFCC66);
+
+/// The request's color: its step's, or amber while it waits longer than usual.
+Color requestColor(RequestProgress r) =>
+    r.slow && r.stage.isOpen ? _kSlow : requestStageColor(r.stage);
 
 /// The step in a word or two, for chips and cards.
 String requestStageShort(RequestStage s) => switch (s) {
-  RequestStage.requested => 'Pedido',
-  RequestStage.searching => 'Procurando',
+  RequestStage.queued => 'Na fila',
   RequestStage.preparing => 'Preparando',
-  RequestStage.arriving => 'Chegando',
   RequestStage.ready => 'Pronto',
   RequestStage.comingSoon => 'Em breve',
   RequestStage.needsAttention => 'Precisa de atenção',
 };
+
+/// "agora", "há 5 min", "há 1 h 10 min".
+String requestAgo(DateTime? t, {DateTime? now}) {
+  if (t == null) return '';
+  final m = (now ?? DateTime.now()).difference(t).inMinutes;
+  if (m < 1) return 'agora';
+  if (m < 60) return 'há $m min';
+  final h = m ~/ 60, r = m % 60;
+  return r == 0 ? 'há $h h' : 'há $h h $r min';
+}
+
+/// What is happening right now, in a few words: "Na fila · há 5 min",
+/// "Baixando na nuvem · 42%", "Adicionando à biblioteca", "Pronto · Assistir".
+/// Only what the server measured; nothing guessed.
+String requestLine(RequestProgress r, {DateTime? now}) {
+  switch (r.stage) {
+    case RequestStage.ready:
+      return 'Pronto · Assistir';
+    case RequestStage.queued:
+      final ago = requestAgo(r.since, now: now);
+      if (ago.isEmpty) return 'Na fila';
+      return r.slow
+          ? 'Na fila ${ago == 'agora' ? 'agora' : ago}'
+          : 'Na fila · $ago';
+    case RequestStage.preparing:
+      final pct = r.fraction == null
+          ? ''
+          : ' · ${(r.fraction! * 100).round()}%';
+      return '${r.step?.label ?? 'Preparando'}$pct';
+    case RequestStage.comingSoon:
+    case RequestStage.needsAttention:
+      return r.text.isEmpty ? requestStageShort(r.stage) : r.text;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Poster and local title, from Seerr, once per title.
@@ -235,13 +265,8 @@ void _alert(RequestProgressEvent e) {
         ? 'Já dá para assistir, com legenda em português.'
         : 'Já dá para assistir. A legenda em português chega em seguida.';
   } else {
-    final step = requestStepOf(r);
-    headline =
-        '$title: ${r.text.isEmpty ? 'pedido atualizado' : r.text.toLowerCase()}';
-    body = [
-      if (step != null) 'Etapa $step',
-      if (r.detail != null) r.detail!,
-    ].join(' · ');
+    headline = '$title: ${requestLine(r).toLowerCase()}';
+    body = r.detail ?? '';
   }
   final duration = Duration(seconds: ready ? 20 : 6);
 
@@ -293,7 +318,8 @@ class RequestProgressRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ready = request.stage == RequestStage.ready;
-    final color = requestStageColor(request.stage);
+    final color = requestColor(request);
+    final measured = request.isMeasured;
     final poster = showPoster ? requestPosterUrl(request, width: 92) : null;
     final stroke = math.max(2.5, size * .1);
     return SizedBox.square(
@@ -303,7 +329,7 @@ class RequestProgressRing extends StatelessWidget {
         duration: const Duration(milliseconds: 700),
         curve: Curves.easeOutCubic,
         builder: (context, value, _) => CustomPaint(
-          painter: _RingPainter(value, color, stroke),
+          painter: _RingPainter(value, color, stroke, waiting: !measured),
           child: Padding(
             padding: EdgeInsets.all(stroke + 1.5),
             child: ready
@@ -342,7 +368,11 @@ class _RingPainter extends CustomPainter {
   final Color color;
   final double stroke;
 
-  _RingPainter(this.value, this.color, this.stroke);
+  /// Something is going on but its amount isn't measured: dashes all round,
+  /// over the finished part, instead of a guessed fill.
+  final bool waiting;
+
+  _RingPainter(this.value, this.color, this.stroke, {this.waiting = false});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -357,6 +387,18 @@ class _RingPainter extends CustomPainter {
         ..strokeWidth = stroke
         ..color = Colors.white.withValues(alpha: .22),
     );
+    if (waiting) {
+      const dashes = 16;
+      const sweep = math.pi * 2 / dashes;
+      final dash = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke
+        ..color = color.withValues(alpha: .9);
+      for (var i = 0; i < dashes; i++) {
+        canvas.drawArc(r, -math.pi / 2 + i * sweep, sweep * .5, false, dash);
+      }
+      return;
+    }
     canvas.drawArc(
       r,
       -math.pi / 2,
@@ -372,7 +414,10 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter old) =>
-      old.value != value || old.color != color || old.stroke != stroke;
+      old.value != value ||
+      old.color != color ||
+      old.stroke != stroke ||
+      old.waiting != waiting;
 }
 
 /// Rebuilds [builder] whenever the requests or their posters change, and
@@ -556,13 +601,7 @@ class _RingStack extends StatelessWidget {
   }
 }
 
-String _slotLine(RequestProgress r) {
-  if (r.stage == RequestStage.ready) return 'Pronto · Assistir';
-  final step = requestStepOf(r);
-  final pct = r.fraction == null ? '' : ' · ${(r.fraction! * 100).round()}%';
-  final base = requestStageShort(r.stage);
-  return step == null ? r.text : '$base · $step$pct';
-}
+String _slotLine(RequestProgress r) => requestLine(r);
 
 /// Something for the capsule to show: requests in view, or finished ones from
 /// the last day behind the dot.
@@ -944,8 +983,16 @@ class _TimelineEntry extends StatelessWidget {
     final r = request;
     final ready = r.stage == RequestStage.ready;
     final current = RequestStage.steps.indexOf(r.stage);
-    final color = requestStageColor(r.stage);
-    const names = ['Pedido', 'Busca', 'Preparo', 'Biblioteca'];
+    final color = requestColor(r);
+    const names = ['Na fila', 'Preparando', 'Pronto para assistir'];
+    final headline = switch (r.stage) {
+      RequestStage.queued =>
+        r.requestedAt == null
+            ? 'Na fila'
+            : 'Na fila · pedido às ${_hhmm(r.requestedAt)}',
+      RequestStage.preparing => requestLine(r),
+      _ => r.text,
+    };
     final offPath =
         r.stage == RequestStage.needsAttention ||
         r.stage == RequestStage.comingSoon;
@@ -971,10 +1018,12 @@ class _TimelineEntry extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    r.text,
+                    headline,
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: ready || offPath ? color : Colors.white70,
+                      color: ready || offPath || r.slow
+                          ? color
+                          : Colors.white70,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -983,6 +1032,28 @@ class _TimelineEntry extends StatelessWidget {
             ),
           ],
         ),
+        if (r.version != null && !ready) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: .08),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  const TextSpan(
+                    text: 'Versão escolhida: ',
+                    style: TextStyle(color: Color(0xFF8FB4FF)),
+                  ),
+                  TextSpan(text: r.version),
+                ],
+              ),
+              style: const TextStyle(fontSize: 11.5, color: Colors.white70),
+            ),
+          ),
+        ],
         const SizedBox(height: 14),
         if (!offPath)
           Row(
@@ -995,13 +1066,16 @@ class _TimelineEntry extends StatelessWidget {
                     time: ready || i < current
                         ? _hhmm(r.times[RequestStage.steps[i]])
                         : i == current
-                        ? 'agora'
+                        ? (r.since == null
+                              ? 'agora'
+                              : 'desde ${_hhmm(r.since)}')
                         : '',
                     fill: ready || i < current
                         ? 1
                         : i == current
-                        ? (r.fraction ?? .5)
+                        ? (r.fraction ?? 0)
                         : 0,
+                    striped: !ready && i == current && r.fraction == null,
                     current: !ready && i == current,
                     color: color,
                   ),
@@ -1052,32 +1126,42 @@ class _StepCell extends StatelessWidget {
   final bool current;
   final Color color;
 
+  /// The current step with nothing measured: stripes, not a guessed fill.
+  final bool striped;
+
   const _StepCell({
     required this.name,
     required this.time,
     required this.fill,
     required this.current,
     required this.color,
+    this.striped = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final on = fill > 0;
+    final on = fill > 0 || current;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(2),
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(end: fill),
-            duration: const Duration(milliseconds: 600),
-            builder: (context, v, _) => LinearProgressIndicator(
-              value: v,
-              minHeight: 4,
-              backgroundColor: Colors.white.withValues(alpha: .18),
-              color: color,
-            ),
-          ),
+          child: striped
+              ? SizedBox(
+                  height: 4,
+                  width: double.infinity,
+                  child: CustomPaint(painter: _StripesPainter(color)),
+                )
+              : TweenAnimationBuilder<double>(
+                  tween: Tween(end: fill),
+                  duration: const Duration(milliseconds: 600),
+                  builder: (context, v, _) => LinearProgressIndicator(
+                    value: v,
+                    minHeight: 4,
+                    backgroundColor: Colors.white.withValues(alpha: .18),
+                    color: color,
+                  ),
+                ),
         ),
         const SizedBox(height: 6),
         Text(
@@ -1094,6 +1178,36 @@ class _StepCell extends StatelessWidget {
       ],
     );
   }
+}
+
+class _StripesPainter extends CustomPainter {
+  final Color color;
+
+  _StripesPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = color.withValues(alpha: .35),
+    );
+    final p = Paint()..color = color;
+    const w = 5.0;
+    for (var x = -size.height; x < size.width; x += w * 2) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, size.height)
+          ..lineTo(x + size.height, 0)
+          ..lineTo(x + size.height + w, 0)
+          ..lineTo(x + w, size.height)
+          ..close(),
+        p,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StripesPainter old) => old.color != color;
 }
 
 /// The Seerr status chip, showing the request's step while the homelab has
@@ -1115,13 +1229,10 @@ class RequestStageChip extends StatelessWidget {
       builder: (context, s) {
         final r = s.forTmdb(tmdbId);
         if (r == null) return fallback;
-        final color = requestStageColor(r.stage);
-        final step = requestStepOf(r);
+        final color = requestColor(r);
         final label = r.stage == RequestStage.ready
             ? 'Pronto para assistir'
-            : step == null
-            ? requestStageShort(r.stage)
-            : '${requestStageShort(r.stage)} · $step';
+            : requestLine(r);
         return AnimatedContainer(
           duration: const Duration(milliseconds: 400),
           padding: const EdgeInsets.fromLTRB(6, 4, 10, 4),
@@ -1138,8 +1249,14 @@ class RequestStageChip extends StatelessWidget {
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(end: r.overall),
                   duration: const Duration(milliseconds: 600),
-                  builder: (context, v, _) =>
-                      CustomPaint(painter: _RingPainter(v, Colors.white, 2.4)),
+                  builder: (context, v, _) => CustomPaint(
+                    painter: _RingPainter(
+                      v,
+                      Colors.white,
+                      2.4,
+                      waiting: !r.isMeasured,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -1182,7 +1299,8 @@ class RequestProgressWatcher {
     final r = requestProgress.forTmdb(tmdbId);
     final key = r == null
         ? null
-        : '${r.stage.wire}${r.fraction}${_artFor(r)?.title}';
+        : '${r.stage.wire}${r.step?.wire}${r.fraction}${r.slow}'
+              '${_artFor(r)?.title}';
     if (key == _last) return;
     _last = key;
     onChange();
