@@ -115,22 +115,23 @@ class RequestProgress {
     DateTime? requestedAt;
     final raw = json['horarios'];
     if (raw is Map) {
-      raw.forEach((k, v) {
-        final t = v is String ? DateTime.tryParse(v)?.toLocal() : null;
-        if (t == null) return;
-        if (k == 'pedido') requestedAt = t;
-        // old servers: the queue began at "busca" (or at the request itself),
-        // preparing at "preparo"; keep the earliest time for each step.
-        final st = switch (k) {
-          'pedido' || 'busca' || 'fila' => RequestStage.queued,
-          'preparo' || 'biblioteca' => RequestStage.preparing,
-          _ => RequestStage.fromWire(k),
-        };
-        final had = times[st];
-        if (had == null || t.isBefore(had)) times[st] = t;
-      });
+      DateTime? at(String k) {
+        final v = raw[k];
+        return v is String ? DateTime.tryParse(v)?.toLocal() : null;
+      }
+
+      requestedAt = at('pedido');
+      // New servers say when the queue began ("fila"); old ones only had the
+      // request itself (their "busca" also meant merely queued).
+      final queued = at('fila') ?? at('busca') ?? requestedAt;
+      final preparing = at('preparo') ?? at('biblioteca');
+      final ready = at('pronto');
+      if (queued != null) times[RequestStage.queued] = queued;
+      if (preparing != null) times[RequestStage.preparing] = preparing;
+      if (ready != null) times[RequestStage.ready] = ready;
     }
-    final etapa = json['etapa'];
+    // "fase" is the new three-step field; "etapa" is kept for older apps.
+    final etapa = json['fase'] ?? json['etapa'];
     final p = json['progresso'];
     final v = json['versao'];
     return RequestProgress(

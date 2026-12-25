@@ -3,7 +3,7 @@ Carregado por pedidos.py, que o recarrega sozinho quando este arquivo muda (sem 
 So leitura. Fontes: /var/log/homelab-requests.csv (registro por pedido, a cada 5 min) e, ao vivo, o sqlite do
 Seerr (pedido novo aparece na hora; titulo disponivel no Seerr vira pronto sem esperar o registro).
 Resposta sem hash, release ou debrid: so etapa, horarios e textos prontos em portugues."""
-import csv, os, sqlite3, time, datetime
+import csv, json, os, sqlite3, sys, time, datetime
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo('America/Sao_Paulo')
@@ -18,8 +18,8 @@ TEXTO = {
     'preparo': ('Preparando o arquivo', 'A versão escolhida está sendo preparada'),
     'biblioteca': ('Chegando na biblioteca', 'O Jellyfin está catalogando'),
     'pronto': ('Pronto para assistir', None),
-    'em_breve': ('Em breve', 'Ainda não foi lançado. Começa sozinho quando sair'),
-    'atencao': ('Precisa de atenção', 'Nenhuma versão boa por enquanto. Vamos tentar de novo'),
+    'em_breve': ('Em breve', 'Ainda não lançado. O preparo começa sozinho no lançamento.'),
+    'atencao': ('Precisa de atenção', 'Nenhuma versão disponível por enquanto. Nova tentativa automática em breve.'),
 }
 SEERR_DB = os.environ.get('PEDIDOS_SEERR_DB', '/home/fernando/media-stack/overseerr-config/db/db.sqlite3')
 _cache = {'mtime': 0, 'rows': []}
@@ -95,7 +95,74 @@ def _etapa(r):
     if _t(r.get('indexed')) or _t(r.get('riven_pedido')): return 'busca'
     return 'pedido'
 
-def pedidos(agora=None, usuario=None, todos=False):
+LB_DIR = os.environ.get('PEDIDOS_LB_DIR', '/home/fernando/letterboxd-sync')
+# Os 143 primeiros itens da watchlist entraram no Seerr num lote so (importacao do Letterboxd), em ordem de tmdb:
+# o createdAt deles nao diz nada. Depois do fim do lote, o createdAt e a hora real em que o item entrou.
+FIM_LOTE = '2026-11-22 07:20:59'
+_lista = {}
+
+def _pediu_lista():
+    """A rota so repassa usuario e todos. Enquanto /v1/minha-lista nao existe (precisa reiniciar o servico),
+    ?minha_lista=1 e lido da query que o handler da rota guarda na variavel local q."""
+    f = sys._getframe(1)
+    for _ in range(6):
+        if f is None: break
+        q = f.f_locals.get('q')
+        if isinstance(q, dict) and 'minha_lista' in q:
+            return str(q.get('minha_lista')) == '1'
+        f = f.f_back
+    return False
+
+def _lb_slugs(seerr_uid):
+    """Slugs da watchlist do Letterboxd desse usuario do Seerr (indice 0 = mais recente) e slug -> tmdb."""
+    try:
+        cfg = json.load(open(os.path.join(LB_DIR, 'config.json')))
+        lb = next((u.get('letterboxd') for u in cfg.get('users', []) if u.get('seerr_user_id') == seerr_uid), None)
+        if not lb: return [], {}
+        cur = json.load(open(os.path.join(LB_DIR, 'state', '%s.current.json' % lb)))
+        cache = json.load(open(os.path.join(LB_DIR, 'state', 'tmdb_cache.json')))
+        return list(cur.get('slugs') or []), cache
+    except Exception:
+        return [], {}
+
+def minha_lista(usuario):
+    """Minha lista (watchlist do Seerr) do dono do token, da mais nova para a mais antiga (cache de 60 s).
+    Itens com createdAt real (depois do lote de 22/11) vem primeiro, por createdAt; os do lote seguem a ordem
+    do Letterboxd. source = letterboxd se o titulo esta na watchlist do Letterboxd, senao moonfin."""
+    meu = _norm(usuario)
+    if not meu: return []
+    hit = _lista.get(meu)
+    if hit and time.time() - hit[0] < 60: return hit[1]
+    try:
+        c = sqlite3.connect('file:%s?mode=ro' % SEERR_DB, uri=True, timeout=5)
+        uid = next((i for i, jf in c.execute('select id, jellyfinUserId from user') if _norm(jf) == meu), None)
+        rows = [] if uid is None else list(c.execute(
+            'select tmdbId, mediaType, createdAt from watchlist where requestedById = ?', (uid,)))
+        c.close()
+    except Exception:
+        return hit[1] if hit else []
+    slugs, cache = _lb_slugs(uid)
+    ordem_lb = {}
+    for i, slug in enumerate(slugs):
+        v = cache.get(slug)
+        if v and v[1] != 'tv': ordem_lb.setdefault((str(v[0]), 'movie'), i)
+        elif v: ordem_lb.setdefault((str(v[0]), 'tv'), i)
+    novos, lote = [], []
+    for tmdb, tipo, cri in rows:
+        chave = (str(tmdb), 'tv' if tipo == 'tv' else 'movie')
+        item = {'tmdbId': int(tmdb), 'mediaType': chave[1], 'addedAt': None,
+                'source': 'letterboxd' if chave in ordem_lb else 'moonfin'}
+        if (cri or '')[:19] > FIM_LOTE:
+            d = _utc(cri)
+            item['addedAt'] = d.strftime('%Y-%m-%dT%H:%M:%S-03:00') if d else None
+            novos.append(((cri or '')[:19], item))
+        else:
+            lote.append((ordem_lb.get(chave, 10 ** 6), int(tmdb), item))
+    out = [x[1] for x in sorted(novos, key=lambda x: x[0], reverse=True)] + [x[2] for x in sorted(lote, key=lambda x: (x[0], x[1]))]
+    _lista[meu] = (time.time(), out)
+    return out
+
+def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
     """usuario: id do Jellyfin do dono do token. Sem ele (ou todos=True), devolve os pedidos de todo mundo."""
     agora = agora or datetime.datetime.now()
     out = []
@@ -103,6 +170,7 @@ def pedidos(agora=None, usuario=None, todos=False):
     meu = _norm(usuario)
     vivo = {x['req_id']: x for x in seerr_vivo()}
     linhas = list(_rows())
+    rd = _rd_state()
     no_registro = {str(r.get('req_id')) for r in linhas}
     # pedido aprovado que o registro ainda nao viu (ele roda a cada 5 min): entra na hora, como "pedido".
     # status do pedido no Seerr: 1 aguardando aprovacao, 2 aprovado, 3 recusado, 4 falhou, 5 concluido.
@@ -110,6 +178,11 @@ def pedidos(agora=None, usuario=None, todos=False):
         if v['req_id'] in no_registro or v['req_status'] not in (2, 4, 5) or not v['criado']: continue
         linhas.append({'req_id': v['req_id'], 'tipo': 'show' if v['tipo'] == 'tv' else 'movie', 'tmdb': v['tmdb'],
                        'titulo': '', 'pedido': v['criado'].strftime('%Y-%m-%d %H:%M')})
+    abertos = []
+    for r in linhas:
+        v = vivo.get(str(r.get('req_id')))
+        if not (v and v['media_status'] == 5) and _etapa(r) != 'pronto': abertos.append(str(r.get('tmdb') or ''))
+    riven = _riven_itens(abertos)
     for r in linhas:
         if dono and dono.get(str(r.get('req_id'))) not in (None, meu): continue
         e = _etapa(r)
@@ -141,20 +214,233 @@ def pedidos(agora=None, usuario=None, todos=False):
             if v: prev = v
         if e == 'pronto' and (agora - quando['pronto']).total_seconds() > JANELA_PRONTO_H * 3600: continue
         if e != 'pronto' and (agora - quando['pedido']).days > JANELA_ABERTO_D: continue
-        tit, sub = TEXTO[e]
+        try:
+            fase, passo, prog, det, lento, hor, versao = ao_vivo(r, e, quando, agora, riven, rd)
+        except Exception:
+            fase, passo, prog, det, lento, versao = ('pronto' if e == 'pronto' else e if e in ('em_breve', 'atencao') else 'fila'), None, None, None, False, None
+            hor = {'pedido': quando['pedido'], 'fila': quando['busca'] or quando['pedido'], 'preparo': quando['preparo'], 'pronto': quando['pronto']}
         leg = bool((r.get('ptbr') or '').strip())
-        if e == 'pronto': sub = 'Legenda em português pronta' if leg else 'Legenda em português chegando'
+        if fase == 'pronto' and e != 'pronto':
+            e, quando = 'pronto', dict(quando, pronto=hor.get('pronto'))
+        # etapa antiga (apps ainda nao atualizados), agora sem dizer "busca" para o que so esta na fila.
+        if fase == 'fila': e = 'pedido'
+        elif fase == 'preparo': e = {'procurando': 'busca', 'biblioteca': 'biblioteca'}.get(passo, 'preparo')
+        elif fase in ('em_breve', 'atencao'): e = fase
+        if fase == 'fila': tit, sub = 'Na fila', det
+        elif fase == 'preparo': tit, sub = PASSO.get(passo, 'Preparando'), det
+        elif fase == 'pronto': tit, sub = TEXTO['pronto'][0], ('Legenda em português pronta' if leg else 'Legenda em português chegando')
+        else: tit, sub = TEXTO[fase][0], det or TEXTO[fase][1]
         idx = ETAPAS.index(e) if e in ETAPAS else None
+        hor_iso = {k: _iso(v) for k, v in hor.items() if v}
         out.append({
             'pedido_id': r.get('req_id'), 'meu': bool(meu) and dono.get(str(r.get('req_id'))) == meu, 'tipo': r.get('tipo'), 'tmdb': r.get('tmdb'), 'imdb': r.get('imdb') or None,
             'titulo': r.get('titulo'), 'etapa': e, 'indice': idx, 'total': len(ETAPAS) - 1,
-            'texto': tit, 'detalhe': sub, 'progresso': None,
+            'fase': fase, 'passo': passo, 'versao': versao, 'lento': lento,
+            'texto': tit, 'detalhe': sub, 'progresso': prog,
             'legenda_ptbr': leg,
-            'horarios': {k: _iso(v) for k, v in quando.items() if v},
+            # horarios antigos (pedido, preparo, pronto) mais "fila"; "busca" saiu: dizia busca para a fila.
+            'horarios': hor_iso,
         })
     out.sort(key=lambda x: x['horarios'].get('pedido') or '', reverse=True)
-    return {'atualizado': _iso(datetime.datetime.fromtimestamp(_cache['mtime'])) if _cache['mtime'] else None,
-            'pedidos': out}
+    res = {'atualizado': _iso(datetime.datetime.fromtimestamp(_cache['mtime'])) if _cache['mtime'] else None,
+           'pedidos': out}
+    if com_lista if com_lista is not None else _pediu_lista():
+        res['minha_lista'] = minha_lista(usuario)
+    return res
+
+# ---------------------------------------------------------------------------
+# Andamento ao vivo (25/12): tres fases que o app mostra (fila, preparo, pronto), lidas na hora das fontes
+# reais, em vez do registro de 5 em 5 min. Regras: so dizer o que esta acontecendo de fato; porcentagem so
+# quando medida (download fora do cache no Real-Debrid); textos impessoais e sem nomes de bastidor.
+# Fontes (detalhes em /mnt/project-files/moonfin-andamento/fontes-ao-vivo.md):
+#   Riven (Postgres no container, datas em hora de Brasilia sem fuso): indexed_at sem scraped_at = na fila.
+#   /var/lib/homelab-rd-uncached/state.json: last/done/reserva/active.<id do Riven>.
+#   link do filme na biblioteca (lstat, 1a vez guardada) e jellyfin.db (1a vez que a linha aparece).
+#   reservas/<tmdb>.json do homelab-versoes: versao escolhida no pedido.
+import re, subprocess
+
+RIVEN_DB = os.environ.get('PEDIDOS_RIVEN_DB', 'media-riven-db')
+RD_STATE = os.environ.get('PEDIDOS_RD_STATE', '/var/lib/homelab-rd-uncached/state.json')
+LIB_MOVIES = os.environ.get('PEDIDOS_LIB_MOVIES', '/home/fernando/media-stack/library/movies')
+JF_DB = os.environ.get('PEDIDOS_JF_DB', '/home/fernando/media-stack/jellyfin-config/data/data/jellyfin.db')
+VERSOES = os.environ.get('PEDIDOS_VERSOES', os.path.expanduser('~/.local/state/homelab-versoes'))
+VISTOS = os.path.join(VERSOES, 'pedidos_vistos.json')
+VIDEO = ('.mkv', '.mp4', '.m4v', '.avi', '.ts', '.webm', '.mov')
+FALHA = ('rd-filtro-nome', 'rd-bloqueado', 'giveup')
+# alem disto, a etapa fica amarela ("mais longa que o normal")
+LENTO_MIN = {'fila': 15, 'preparo': 30, 'biblioteca': 10}
+FASES = ['fila', 'preparo', 'pronto']
+PASSO = {'procurando': 'Procurando uma versão', 'baixando': 'Baixando na nuvem',
+         'biblioteca': 'Adicionando à biblioteca'}
+_riven = {'t': 0, 'chave': None, 'rows': {}}
+_vistos = None
+
+def _riven_itens(tmdbs):
+    """tmdb -> linha do MediaItem do Riven (so leitura, cache de 15 s, uma consulta para todos)."""
+    tmdbs = sorted({t for t in tmdbs if re.fullmatch(r'\d+', t or '')})
+    if not tmdbs: return {}
+    if time.time() - _riven['t'] < 15 and _riven['chave'] == tmdbs: return _riven['rows']
+    sql = ('select tmdb_id,id,type,last_state,indexed_at,scraped_at,symlinked,symlinked_at from "MediaItem" '
+           "where type in ('movie','show') and tmdb_id in (%s)" % ','.join("'%s'" % t for t in tmdbs))
+    rows = {}
+    try:
+        p = subprocess.run(['docker', 'exec', '-i', RIVEN_DB, 'sh', '-c',
+                            'PGOPTIONS="-c default_transaction_read_only=on" psql -q -At -F "\t" '
+                            '-U "$POSTGRES_USER" -d "$POSTGRES_DB"'],
+                           input=sql, capture_output=True, text=True, timeout=10)
+        for ln in p.stdout.splitlines():
+            c = ln.split('\t')
+            if len(c) < 8: continue
+            rows[(c[0], c[2])] = {'id': c[1], 'estado': c[3], 'indexed': _tr(c[4]), 'scraped': _tr(c[5]),
+                                  'symlinked': c[6] == 't', 'symlinked_at': _tr(c[7])}
+        if p.returncode != 0: rows = _riven['rows']
+    except Exception:
+        rows = _riven['rows']
+    _riven.update(t=time.time(), chave=tmdbs, rows=rows)
+    return rows
+
+def _tr(s):
+    """data do Riven (hora de Brasilia, sem fuso, com fracao) -> datetime local."""
+    s = (s or '').strip()
+    if not s: return None
+    try: return datetime.datetime.strptime(s[:19], '%Y-%m-%d %H:%M:%S')
+    except ValueError: return None
+
+def _ep(x):
+    try: return datetime.datetime.fromtimestamp(float(x)) if x else None
+    except (TypeError, ValueError): return None
+
+def _rd_state():
+    try:
+        with open(RD_STATE, encoding='utf-8') as f: return json.load(f)
+    except Exception:
+        return {}
+
+def _sub(d, k, rid):
+    v = d.get(k)
+    return v.get(rid) if isinstance(v, dict) else d.get('%s.%s' % (k, rid))
+
+def _carrega_vistos():
+    global _vistos
+    if _vistos is None:
+        try:
+            with open(VISTOS, encoding='utf-8') as f: _vistos = json.load(f)
+        except Exception:
+            _vistos = {}
+    return _vistos
+
+def _visto(chave, quando):
+    """Guarda a 1a vez que algo foi visto (link na biblioteca, item no Jellyfin) e devolve essa vez."""
+    v = _carrega_vistos()
+    if chave in v:
+        return datetime.datetime.strptime(v[chave], '%Y-%m-%d %H:%M:%S')
+    v[chave] = quando.strftime('%Y-%m-%d %H:%M:%S')
+    try:
+        tmp = VISTOS + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f: json.dump(v, f)
+        os.replace(tmp, VISTOS)
+    except Exception:
+        pass
+    return quando
+
+def _link_filme(imdb):
+    """Caminho do link de video do filme na biblioteca (sem tocar no mount), ou None."""
+    if not re.fullmatch(r'tt\d+', imdb or ''): return None
+    try:
+        d = next((e.path for e in os.scandir(LIB_MOVIES) if '{imdb-%s}' % imdb in e.name), None)
+        if not d: return None
+        for e in os.scandir(d):
+            n = e.name.lower()
+            if n.endswith(VIDEO) and ' - roku' not in n and e.is_symlink(): return e.path
+    except OSError:
+        return None
+    return None
+
+def _no_jellyfin(link):
+    if not link: return False
+    path = '/mnt/library/movies/' + os.path.relpath(link, LIB_MOVIES)
+    try:
+        c = sqlite3.connect('file:%s?mode=ro' % JF_DB, uri=True, timeout=5)
+        row = c.execute('select RunTimeTicks from BaseItems where Path=?', (path,)).fetchone()
+        c.close()
+        return bool(row and row[0])
+    except Exception:
+        return False
+
+def _versao(tmdb):
+    """A versao escolhida no pedido, em palavras ("1080p · HEVC · 5 GB"), ou None se nao houve escolha."""
+    if not re.fullmatch(r'\d+', tmdb or ''): return None
+    try:
+        with open(os.path.join(VERSOES, 'reservas', '%s.json' % tmdb), encoding='utf-8') as f: res = json.load(f)
+    except Exception:
+        return None
+    esc = res.get('fixar') if isinstance(res.get('fixar'), dict) and res['fixar'].get('hash') else None
+    perfis = res.get('perfis') or {}
+    if not esc:
+        esc = perfis.get('geral') or next(iter(perfis.values()), None)
+    if not isinstance(esc, dict): return None
+    if esc.get('resumo'): return esc['resumo']
+    try:
+        with open(os.path.join(VERSOES, 'cache', '%s.json' % tmdb), encoding='utf-8') as f: cache = json.load(f)
+        d = next((c.get('d') or {} for c in cache.get('cands', []) if c.get('hash') == esc.get('hash')), None)
+    except Exception:
+        d = None
+    if not d: return 'Versão escolhida no pedido'
+    partes = [d.get('res'), (d.get('codec') or '').upper() or None,
+              ('%s GB' % round(float(d['size_gb']))) if d.get('size_gb') else None]
+    return ' · '.join(p for p in partes if p) or None
+
+def ao_vivo(r, e, quando, agora, riven, rd):
+    """Fase real do pedido agora: (fase, passo, progresso, detalhe, lento, horarios novos, versao)."""
+    tmdb, tipo = str(r.get('tmdb') or ''), r.get('tipo')
+    versao = _versao(tmdb) if tipo != 'show' else None
+    hor = {'pedido': quando.get('pedido')}
+    if e in ('pronto', 'em_breve'):
+        hor.update(fila=quando.get('busca') or quando.get('pedido'), preparo=quando.get('preparo'), pronto=quando.get('pronto'))
+        return e, None, None, None, False, hor, versao
+    it = riven.get((tmdb, 'show' if tipo == 'show' else 'movie')) or {}
+    rid = it.get('id')
+    fila = it.get('indexed') or quando.get('busca') or quando.get('pedido')
+    hor['fila'] = fila
+    if it.get('estado') == 'Unreleased':
+        return 'em_breve', None, None, None, False, hor, versao
+    reserva = _sub(rd, 'reserva', rid) if rid else None
+    ativo = _sub(rd, 'active', rid) if rid else None
+    done = _sub(rd, 'done', rid) if rid else None
+    ultimo = _ep(_sub(rd, 'last', rid)) if rid else None
+    link = _link_filme(r.get('imdb')) if tipo != 'show' else None
+    passo, prog, ini = None, None, None
+    if link:
+        try: t_link = datetime.datetime.fromtimestamp(os.lstat(link).st_mtime)
+        except OSError: t_link = agora
+        t_link = _visto('link:%s' % r.get('req_id'), t_link)
+        if _no_jellyfin(link):
+            hor.update(preparo=min([t for t in (it.get('scraped'), ultimo, t_link) if t and (not fila or t >= fila)], default=t_link), pronto=_visto('jf:%s' % r.get('req_id'), agora))
+            return 'pronto', None, None, None, False, hor, versao
+        passo, ini = 'biblioteca', t_link
+    elif isinstance(ativo, dict):
+        passo, ini = 'baixando', _ep(ativo.get('started')) or ultimo
+        lp = ativo.get('last_prog')
+        if isinstance(lp, (int, float)) and 0 <= lp <= 100: prog = lp / 100.0
+    elif isinstance(reserva, dict) and reserva.get('acionado') and not reserva.get('fim'):
+        passo, ini = 'baixando', _ep(reserva.get('acionado'))
+    elif e == 'atencao' or (isinstance(done, dict) and done.get('how') in FALHA) or it.get('estado') == 'Failed':
+        return 'atencao', None, None, TEXTO['atencao'][1], False, hor, versao
+    elif ultimo and (not it.get('scraped') or ultimo >= it['scraped']):
+        passo, ini = 'baixando', ultimo
+    elif it.get('scraped') and (not it.get('indexed') or it['scraped'] >= it['indexed']):
+        passo, ini = (None if versao else 'procurando'), it['scraped']
+    elif not it and quando.get('preparo'):
+        # sem o Riven (consulta falhou): cai no registro, sem inventar o passo.
+        passo, ini = ('biblioteca' if quando.get('biblioteca') else None), quando.get('biblioteca') or quando.get('preparo')
+    if passo is None and ini is None:
+        mins = (agora - fila).total_seconds() / 60 if fila else 0
+        lento = mins > LENTO_MIN['fila']
+        return 'fila', None, None, ('Fila mais longa que o normal.' if lento else 'Aguardando outros pedidos.'), lento, hor, versao
+    hor['preparo'] = min([t for t in (it.get('scraped'), ultimo, ini) if t and (not fila or t >= fila)], default=ini)
+    mins = (agora - (ini or hor['preparo'] or agora)).total_seconds() / 60
+    lento = prog is None and mins > LENTO_MIN['biblioteca' if passo == 'biblioteca' else 'preparo']
+    return 'preparo', passo, prog, ('Demorando mais que o normal.' if lento else None), lento, hor, versao
 
 if __name__ == '__main__':
     import json, sys

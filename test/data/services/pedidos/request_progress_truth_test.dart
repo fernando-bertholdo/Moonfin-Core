@@ -26,13 +26,14 @@ void main() {
       expect(r.stage, RequestStage.queued);
       expect(r.isMeasured, isFalse);
       expect(r.overall, 0);
-      expect(r.since, DateTime.parse('2026-12-25T00:04:00-03:00').toLocal());
+      expect(r.since, DateTime.parse('2026-12-25T00:05:00-03:00').toLocal());
     },
   );
 
   test('the new contract: queued, slow, with the chosen version', () {
     final r = _p({
-      'etapa': 'fila',
+      'etapa': 'pedido',
+      'fase': 'fila',
       'lento': true,
       'versao': '1080p HEVC · 5 GB',
       'horarios': {
@@ -41,6 +42,7 @@ void main() {
       },
     });
     expect(r.stage, RequestStage.queued);
+    expect(r.since, DateTime.parse('2026-12-25T00:05:00-03:00').toLocal());
     expect(r.slow, isTrue);
     expect(r.version, '1080p HEVC · 5 GB');
     expect(
