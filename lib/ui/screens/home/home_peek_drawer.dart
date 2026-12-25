@@ -22,7 +22,9 @@ String? peekRemainingLine(AggregatedItem item, AppLocalizations l10n) {
   if (minutes <= 0) return null;
   final hours = minutes ~/ 60;
   final rest = minutes % 60;
-  final time = hours == 0 ? '${minutes}m' : (rest == 0 ? '${hours}h' : '${hours}h ${rest}m');
+  final time = hours == 0
+      ? '${minutes}m'
+      : (rest == 0 ? '${hours}h' : '${hours}h ${rest}m');
   return l10n.timeRemaining(time);
 }
 
@@ -204,30 +206,42 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
                         ),
                       ],
                       SizedBox(height: 8 * s),
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(text: facts),
-                            if (rating != null && rating > 0)
+                      // The chips share the facts line, so the drawer keeps
+                      // its height in a short window.
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text.rich(
                               TextSpan(
-                                text: '${facts.isEmpty ? '' : '   '}★ ${rating.toStringAsFixed(1)}',
-                                style: const TextStyle(color: Color(0xFFF5C518)),
+                                children: [
+                                  TextSpan(text: facts),
+                                  if (rating != null && rating > 0)
+                                    TextSpan(
+                                      text:
+                                          '${facts.isEmpty ? '' : '   '}★ ${rating.toStringAsFixed(1)}',
+                                      style: const TextStyle(
+                                        color: Color(0xFFF5C518),
+                                      ),
+                                    ),
+                                ],
                               ),
-                          ],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: Colors.white70,
-                          fontSize: 14 * s,
-                        ),
-                      ),
-                      QualityChipsFor(
-                        item: item,
-                        scale: s,
-                        availableLabel: l10n.qualityAvailableIn,
-                        otherVersionsLabel: l10n.qualityOtherVersions,
-                        padding: EdgeInsets.only(top: 9 * s),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: Colors.white70,
+                                fontSize: 14 * s,
+                              ),
+                            ),
+                          ),
+                          QualityChipsFor(
+                            item: item,
+                            scale: s,
+                            singleLine: true,
+                            availableLabel: l10n.qualityAvailableIn,
+                            otherVersionsLabel: l10n.qualityOtherVersions,
+                            padding: EdgeInsets.only(left: 12 * s),
+                          ),
+                        ],
                       ),
                       if (overview.isNotEmpty) ...[
                         SizedBox(height: 10 * s),
@@ -265,7 +279,10 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
                       ),
                       SizedBox(height: 10 * s),
                       DefaultTextStyle(
-                        style: TextStyle(color: Colors.white38, fontSize: 12 * s),
+                        style: TextStyle(
+                          color: Colors.white38,
+                          fontSize: 12 * s,
+                        ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [

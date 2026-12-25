@@ -129,7 +129,8 @@ List<QualityChip> qualityChipsFromSummary(String summary) {
     res = '720p';
   }
   String? pic;
-  if (text.contains('dolby vision') || RegExp(r'\b(dv|dovi)\b').hasMatch(text)) {
+  if (text.contains('dolby vision') ||
+      RegExp(r'\b(dv|dovi)\b').hasMatch(text)) {
     pic = 'Dolby Vision';
   } else if (text.contains('hdr10+') || text.contains('hdr10plus')) {
     pic = 'HDR10+';
@@ -162,6 +163,21 @@ class QualityLookups {
 
   static final _played = <String, Future<PlayedQuality>>{};
   static final _available = <String, Future<List<QualityChip>>>{};
+
+  /// Only the newest lookup of a title outside the library keeps asking the
+  /// server; moving to another title, or away, stops the older one.
+  static int _generation = 0;
+  static String? _currentKey;
+
+  /// Stops the running lookup when it is still for [key].
+  static void stopAvailable(String key) {
+    if (_currentKey != key) return;
+    _generation++;
+    _currentKey = null;
+  }
+
+  static String availableKey({required int tmdbId, required bool isTv}) =>
+      '${isTv ? 'tv' : 'movie'}:$tmdbId';
 
   static Future<PlayedQuality> played(AggregatedItem item) {
     if (item.mediaSources.isNotEmpty &&
@@ -197,43 +213,66 @@ class QualityLookups {
     required int tmdbId,
     required bool isTv,
   }) {
-    final key = '${isTv ? 'tv' : 'movie'}:$tmdbId';
-    return _available.putIfAbsent(key, () async {
+    final key = availableKey(tmdbId: tmdbId, isTv: isTv);
+    final cached = _available[key];
+    if (cached != null) return cached;
+    final generation = ++_generation;
+    _currentKey = key;
+    final future = _lookUp(key, tmdbId, isTv, generation);
+    _available[key] = future;
+    return future;
+  }
+
+  static Future<List<QualityChip>> _lookUp(
+    String key,
+    int tmdbId,
+    bool isTv,
+    int generation,
+  ) async {
+    {
       HomelabVersionsClient? client;
+      // Only a real answer is kept for the session; anything else is asked
+      // again the next time the title is opened.
+      List<QualityChip> giveUp() {
+        _available.remove(key);
+        if (_currentKey == key) _currentKey = null;
+        return const [];
+      }
+
       try {
         final repo = await GetIt.instance.getAsync<SeerrRepository>();
         client = repo.homelabVersionsClient();
-        if (client == null) return const [];
+        if (client == null) return giveUp();
         await for (final options in client.watch(
           tmdbId: tmdbId,
           isTv: isTv,
           timeout: const Duration(seconds: 30),
         )) {
+          if (generation != _generation) return giveUp();
           if (options.state == DeviceOptionsState.searching) continue;
-          if (options.state == DeviceOptionsState.failed) {
-            _available.remove(key);
-            return const [];
-          }
-          final own = options.profiles
+          if (options.state == DeviceOptionsState.failed) return giveUp();
+          final own =
+              options.profiles
                   .where((p) => p.id == ownDeviceProfile)
                   .firstOrNull ??
               options.profiles.where((p) => p.isDefault).firstOrNull;
-          final summary = own?.option?.summary ??
+          final summary =
+              own?.option?.summary ??
               options.versions
                   .where((v) => !v.notRecommended)
                   .firstOrNull
                   ?.summary;
+          if (_currentKey == key) _currentKey = null;
           return summary == null ? const [] : qualityChipsFromSummary(summary);
         }
-        return const [];
+        return giveUp();
       } catch (e) {
         debugPrint('[Moonfin] available quality lookup failed: $e');
-        _available.remove(key);
-        return const [];
+        return giveUp();
       } finally {
         client?.close();
       }
-    });
+    }
   }
 }
 
@@ -247,7 +286,11 @@ class QualityChipRow extends StatelessWidget {
     this.leading,
     this.trailing,
     this.scale = 1.0,
+    this.singleLine = false,
   });
+
+  /// Keeps the chips on one line, for a place with a fixed height.
+  final bool singleLine;
 
   final List<QualityChip> chips;
   final bool dashed;
@@ -264,15 +307,28 @@ class QualityChipRow extends StatelessWidget {
       fontSize: 12.5 * s,
       fontWeight: FontWeight.w500,
     );
+    final children = <Widget>[
+      if (leading != null) Text(leading!, style: quiet, maxLines: 1),
+      for (final chip in chips)
+        _QualityPill(chip: chip, dashed: dashed, scale: s),
+      if (trailing != null) Text(trailing!, style: quiet, maxLines: 1),
+    ];
+    if (singleLine) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) SizedBox(width: 6 * s),
+            children[i],
+          ],
+        ],
+      );
+    }
     return Wrap(
       spacing: 6 * s,
       runSpacing: 6 * s,
       crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        if (leading != null) Text(leading!, style: quiet),
-        for (final chip in chips) _QualityPill(chip: chip, dashed: dashed, scale: s),
-        if (trailing != null) Text(trailing!, style: quiet),
-      ],
+      children: children,
     );
   }
 }
@@ -332,7 +388,11 @@ class _QualityPill extends StatelessWidget {
 }
 
 class _DashedBorder extends CustomPainter {
-  _DashedBorder({required this.color, required this.radius, required this.width});
+  _DashedBorder({
+    required this.color,
+    required this.radius,
+    required this.width,
+  });
 
   final Color color;
   final double radius;
@@ -379,7 +439,10 @@ class QualityChipsFor extends StatefulWidget {
     this.otherVersionsLabel,
     this.delay = const Duration(milliseconds: 600),
     this.padding = EdgeInsets.zero,
+    this.singleLine = false,
   });
+
+  final bool singleLine;
 
   /// Space around the chips, left out with them while there are none.
   final EdgeInsets padding;
@@ -406,6 +469,7 @@ class _QualityChipsForState extends State<QualityChipsFor> {
   bool _dashed = false;
   int _others = 0;
   Timer? _timer;
+  String? _lookupKey;
 
   @override
   void initState() {
@@ -416,8 +480,9 @@ class _QualityChipsForState extends State<QualityChipsFor> {
   @override
   void didUpdateWidget(QualityChipsFor old) {
     super.didUpdateWidget(old);
-    if (old.item.id != widget.item.id || old.item.serverId != widget.item.serverId) {
-      _timer?.cancel();
+    if (old.item.id != widget.item.id ||
+        old.item.serverId != widget.item.serverId) {
+      _stopLookup();
       setState(() {
         _chips = const [];
         _others = 0;
@@ -426,9 +491,16 @@ class _QualityChipsForState extends State<QualityChipsFor> {
     }
   }
 
+  void _stopLookup() {
+    _timer?.cancel();
+    final key = _lookupKey;
+    if (key != null) QualityLookups.stopAvailable(key);
+    _lookupKey = null;
+  }
+
   @override
   void dispose() {
-    _timer?.cancel();
+    _stopLookup();
     super.dispose();
   }
 
@@ -441,6 +513,7 @@ class _QualityChipsForState extends State<QualityChipsFor> {
       // Movies only: a series' version is picked per episode as it plays.
       if (tmdb == null || mediaType != 'movie' || status == 5) return;
       _timer = Timer(widget.delay, () async {
+        _lookupKey = QualityLookups.availableKey(tmdbId: tmdb, isTv: false);
         final chips = await QualityLookups.available(tmdbId: tmdb, isTv: false);
         if (!mounted || widget.item.id != item.id) return;
         setState(() {
@@ -472,28 +545,67 @@ class _QualityChipsForState extends State<QualityChipsFor> {
               key: ValueKey('${_chips.length}$_dashed'),
               padding: widget.padding,
               child: QualityChipRow(
-              chips: _chips,
-              dashed: _dashed,
-              scale: widget.scale,
-              leading: _dashed ? widget.availableLabel : null,
-              trailing: !_dashed && _others > 0
-                  ? widget.otherVersionsLabel?.call(_others)
-                  : null,
+                chips: _chips,
+                dashed: _dashed,
+                scale: widget.scale,
+                singleLine: widget.singleLine,
+                leading: _dashed ? widget.availableLabel : null,
+                trailing: !_dashed && _others > 0
+                    ? widget.otherVersionsLabel?.call(_others)
+                    : null,
               ),
             ),
     );
   }
 }
 
-String _languageName(String? code, String? fallback) {
+String _languageName(String? code, String? fallback, {required bool pt}) {
+  if (!pt) {
+    const en = {
+      'por': 'Portuguese',
+      'pt': 'Portuguese',
+      'pob': 'Portuguese',
+      'eng': 'English',
+      'en': 'English',
+      'spa': 'Spanish',
+      'es': 'Spanish',
+      'fre': 'French',
+      'fra': 'French',
+      'ger': 'German',
+      'deu': 'German',
+      'ita': 'Italian',
+      'jpn': 'Japanese',
+      'kor': 'Korean',
+      'chi': 'Chinese',
+      'zho': 'Chinese',
+    };
+    return en[code?.toLowerCase()] ?? fallback ?? code ?? '';
+  }
   const names = {
-    'por': 'Português', 'pt': 'Português', 'pob': 'Português', 'eng': 'Inglês',
-    'en': 'Inglês', 'spa': 'Espanhol', 'es': 'Espanhol', 'fre': 'Francês',
-    'fra': 'Francês', 'ger': 'Alemão', 'deu': 'Alemão', 'ita': 'Italiano',
-    'jpn': 'Japonês', 'kor': 'Coreano', 'chi': 'Chinês', 'zho': 'Chinês',
+    'por': 'Português',
+    'pt': 'Português',
+    'pob': 'Português',
+    'eng': 'Inglês',
+    'en': 'Inglês',
+    'spa': 'Espanhol',
+    'es': 'Espanhol',
+    'fre': 'Francês',
+    'fra': 'Francês',
+    'ger': 'Alemão',
+    'deu': 'Alemão',
+    'ita': 'Italiano',
+    'jpn': 'Japonês',
+    'kor': 'Coreano',
+    'chi': 'Chinês',
+    'zho': 'Chinês',
   };
   final key = code?.toLowerCase();
   return names[key] ?? fallback ?? code ?? '';
+}
+
+String _decimal(double v, bool pt) {
+  final t = v.toStringAsFixed(1);
+  return pt ? t.replaceAll('.', ',') : t;
 }
 
 /// The facts about one version in plain words, for the title page.
@@ -508,7 +620,8 @@ class VersionFacts {
   bool get isEmpty =>
       picture == null && sound == null && subtitles == null && file == null;
 
-  factory VersionFacts.of(Map<String, dynamic>? source) {
+  /// [pt] picks Portuguese words for languages and channel layouts.
+  factory VersionFacts.of(Map<String, dynamic>? source, {bool pt = true}) {
     final streams = _streamsOf(source);
     final video = streams.where((s) => s['Type'] == 'Video').firstOrNull;
     String? picture;
@@ -528,7 +641,7 @@ class VersionFacts {
     final audio = _mainAudio(streams);
     String? sound;
     if (audio != null) {
-      final lang = _languageName(audio['Language'] as String?, null);
+      final lang = _languageName(audio['Language'] as String?, null, pt: pt);
       final codec = (audio['Codec'] as String?)?.toLowerCase();
       final codecName = switch (codec) {
         'eac3' => 'Dolby Digital Plus',
@@ -548,7 +661,7 @@ class VersionFacts {
                 : channels >= 6
                 ? '5.1'
                 : channels == 2
-                ? 'estéreo'
+                ? (pt ? 'estéreo' : 'stereo')
                 : channels == 1
                 ? 'mono'
                 : null)
@@ -567,6 +680,7 @@ class VersionFacts {
       final name = _languageName(
         s['Language'] as String?,
         s['DisplayTitle'] as String?,
+        pt: pt,
       );
       if (name.isNotEmpty) subs.add(name);
     }
@@ -576,10 +690,10 @@ class VersionFacts {
     final fileParts = <String>[
       if (size is int && size > 0)
         size >= 1024 * 1024 * 1024
-            ? '${(size / (1024 * 1024 * 1024)).toStringAsFixed(1).replaceAll('.', ',')} GB'
+            ? '${_decimal(size / (1024 * 1024 * 1024), pt)} GB'
             : '${(size / (1024 * 1024)).round()} MB',
       if (bitrate is int && bitrate > 0)
-        '${(bitrate / 1000000).toStringAsFixed(1).replaceAll('.', ',')} Mb/s',
+        '${_decimal(bitrate / 1000000, pt)} Mb/s',
     ];
     if (fileParts.isNotEmpty) file = fileParts.join(' · ');
     return VersionFacts(
@@ -617,7 +731,10 @@ class AboutThisVersion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final facts = VersionFacts.of(source);
+    final facts = VersionFacts.of(
+      source,
+      pt: Localizations.localeOf(context).languageCode == 'pt',
+    );
     if (facts.isEmpty) return const SizedBox.shrink();
     final chips = qualityChipsForSource(source);
     const labelStyle = TextStyle(
@@ -625,7 +742,11 @@ class AboutThisVersion extends StatelessWidget {
       fontSize: 12.5,
       fontWeight: FontWeight.w600,
     );
-    const valueStyle = TextStyle(color: Colors.white, fontSize: 13.5, height: 1.3);
+    const valueStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 13.5,
+      height: 1.3,
+    );
     Widget row(String label, String? value) => value == null
         ? const SizedBox.shrink()
         : Padding(
