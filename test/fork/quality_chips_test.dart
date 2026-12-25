@@ -39,6 +39,11 @@ void main() {
     expect(labels(qualityChipsFromSummary('2160p · Dolby Vision · Atmos · 18 GB')), ['4K', 'Dolby Vision', 'Atmos']);
     expect(labels(qualityChipsFromSummary('4K HDR10, DD+ 5.1, 12,4 GB')), ['4K', 'HDR10', '5.1']);
     expect(labels(qualityChipsFromSummary('1080p · H.264 · 2.0')), ['1080p']);
+    // As the homelab versions API words them today.
+    expect(labels(qualityChipsFromSummary('4K HDR10+ · HEVC · 25 GB')), ['4K', 'HDR10+']);
+    expect(labels(qualityChipsFromSummary('4K Dolby Vision · HEVC · Blu-ray · Dolby · 12 GB')), ['4K', 'Dolby Vision']);
+    expect(labels(qualityChipsFromSummary('4K HDR · HEVC · 18 GB')), ['4K', 'HDR']);
+    expect(labels(qualityChipsFromSummary('1080p · H.264 · 6 GB')), ['1080p']);
   });
 
   test('version facts in plain words', () {
