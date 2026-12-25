@@ -83,8 +83,11 @@ void main() {
     await GetIt.instance.reset();
   });
 
-  Future<void> pumpBar(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1920, 1080);
+  Future<void> pumpBar(
+    WidgetTester tester, {
+    Size window = const Size(1920, 1080),
+  }) async {
+    tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -92,7 +95,11 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: const [Locale('en')],
         home: Scaffold(
-          body: MediaBar(viewModel: _ViewModel(), prefs: prefs, height: 1080),
+          body: MediaBar(
+            viewModel: _ViewModel(),
+            prefs: prefs,
+            height: window.height,
+          ),
         ),
       ),
     );
@@ -108,14 +115,14 @@ void main() {
     await pumpBar(tester);
     expect(find.byType(FHeroInfo), findsOneWidget);
     expect(find.text('More info'), findsOneWidget);
-    expect(find.text('Featured'), findsOneWidget);
+    expect(find.text('FEATURED'), findsOneWidget);
     await unmount(tester);
   });
 
   testWidgets('a title that just arrived says so', (tester) async {
     MediaBar.arrivedTmdbIds.value = const {'11'};
     await pumpBar(tester);
-    expect(find.text('Arrived'), findsOneWidget);
+    expect(find.text('ARRIVED'), findsOneWidget);
     await unmount(tester);
   });
 
@@ -210,6 +217,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.binding.hasScheduledFrame, isFalse);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('the words follow the window, within a readable range', () {
+    expect(FHeroMetrics.forWindow(const Size(1512, 954)).scale, 1);
+    expect(FHeroMetrics.forWindow(const Size(900, 600)).scale, 0.9);
+    expect(
+      FHeroMetrics.forWindow(const Size(1728, 1080)).scale,
+      closeTo(1.13, 0.01),
+    );
+    expect(FHeroMetrics.forWindow(const Size(3840, 2160)).scale, 1.35);
+    // A wide but short window follows its height.
+    expect(FHeroMetrics.forWindow(const Size(2560, 954)).scale, 1);
+  });
+
+  testWidgets('the words take a small corner of a laptop window', (
+    tester,
+  ) async {
+    await pumpBar(tester, window: const Size(1512, 954));
+    final words = tester.getSize(find.byType(FHeroInfo));
+    expect(words.width, lessThan(1512 * 0.4));
+    expect(words.height, lessThan(954 * 0.3));
+    expect(tester.takeException(), isNull);
+    await unmount(tester);
   });
 
   test('the F hero keeps to six titles', () {

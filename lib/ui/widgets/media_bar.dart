@@ -2333,6 +2333,7 @@ class _MediaBarState extends State<MediaBar>
     final hasLeftSidebar =
         widget.prefs.get(UserPreferences.navbarPosition) == NavbarPosition.left;
     final left = hasLeftSidebar ? 128.0 : 64.0;
+    final metrics = FHeroMetrics.forWindow(MediaQuery.sizeOf(context));
     const bg = Color(0xFF0E1014);
     final hasVisibleTrailerVideo =
         (_activeYouTubeVideoId != null ||
@@ -2425,6 +2426,12 @@ class _MediaBarState extends State<MediaBar>
                       onExit: (_) => _setPaused(false),
                       child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 300),
+                        // Titles differ in height, so both sit on the line
+                        // the buttons share while they cross.
+                        layoutBuilder: (current, previous) => Stack(
+                          alignment: Alignment.bottomLeft,
+                          children: [...previous, ?current],
+                        ),
                         child: FHeroInfo(
                           key: ValueKey('f_${currentItem.itemId}'),
                           item: currentItem,
@@ -2436,18 +2443,13 @@ class _MediaBarState extends State<MediaBar>
                           activeDot: _currentIndex,
                           progress: _slideProgress,
                           onDot: _goToPage,
-                          title: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: 620,
-                              maxHeight: 150,
-                            ),
-                            child: SizedBox(
-                              width: 620,
-                              height: currentItem.logoUrl != null ? 150 : 96,
-                              child: _buildLogoWithShadow(
-                                currentItem.logoUrl,
-                                currentItem.title,
-                              ),
+                          metrics: metrics,
+                          title: FHeroLogo(
+                            url: currentItem.logoUrl,
+                            metrics: metrics,
+                            fallback: MediaBarTitle(
+                              title: currentItem.title,
+                              shadows: _textShadows,
                             ),
                           ),
                           onPlay: () => _navigateToItemAndPlay(context, items),

@@ -1,17 +1,66 @@
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:moonfin_design/moonfin_design.dart';
 
 import '../../../data/models/media_bar_slide_item.dart';
 import '../../../l10n/app_localizations.dart';
+import '../offline_aware_image.dart';
+
+/// Every size of the hero's words, already scaled to the window. The base
+/// numbers are for reading at a desk in a 1512 x 954 window. They used to be
+/// the TV's, which filled over half of a laptop window.
+class FHeroMetrics {
+  /// How much larger or smaller than the base window everything draws.
+  final double scale;
+
+  const FHeroMetrics(this.scale);
+
+  static const _baseWindow = Size(1512, 954);
+
+  /// Follows the tighter side of the window. The floor keeps the story
+  /// readable in a small window, the ceiling keeps a large display calm.
+  factory FHeroMetrics.forWindow(Size window) => FHeroMetrics(
+    math
+        .min(
+          window.width / _baseWindow.width,
+          window.height / _baseWindow.height,
+        )
+        .clamp(0.9, 1.35),
+  );
+
+  double get kick => 11.5 * scale;
+  double get kickGap => 12 * scale;
+  double get logoWidth => 380 * scale;
+
+  /// Taller than a wide logo ever needs, so a square one isn't tiny.
+  double get logoMaxHeight => 124 * scale;
+  double get factsGap => 14 * scale;
+  double get facts => 13.5 * scale;
+  double get storyGap => 10 * scale;
+  double get story => 14.5 * scale;
+  double get storyWidth => 470 * scale;
+  double get buttonsGap => 20 * scale;
+  double get buttonHeight => 38 * scale;
+  double get buttonPadding => 18 * scale;
+  double get buttonText => 14 * scale;
+  double get buttonIcon => 18 * scale;
+  double get buttonGap => 10 * scale;
+  double get dot => 6 * scale;
+  double get dotBar => 30 * scale;
+  double get dotGap => 6 * scale;
+}
 
 /// Home F: the words of a hero slide, set straight on the picture with no
-/// panel behind them. A kick line, the logo or the title, the status and one
-/// line of facts, two lines of the story, two buttons with a few small dots
-/// beside them.
+/// panel behind them. A small kick line, the logo or the title, one quiet line
+/// with the status and the facts, three lines of the story, two buttons with a
+/// few small dots beside them.
 class FHeroInfo extends StatelessWidget {
   final MediaBarSlideItem item;
   final Widget title;
+  final FHeroMetrics metrics;
   final bool arrived;
   final bool focused;
   final int dots;
@@ -28,6 +77,7 @@ class FHeroInfo extends StatelessWidget {
     super.key,
     required this.item,
     required this.title,
+    required this.metrics,
     required this.arrived,
     required this.focused,
     required this.dots,
@@ -38,7 +88,7 @@ class FHeroInfo extends StatelessWidget {
     required this.onMoreInfo,
   });
 
-  static const _ink = Color(0xFFF4F5F7);
+  static const _kick = Color(0xFFC9CDD6);
   static const _mute = Color(0xFFA7ADB9);
   static const _ok = Color(0xFF3ECF8E);
   static const _body = Color(0xFFD6D9DF);
@@ -54,15 +104,29 @@ class FHeroInfo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final facts = <String>[
-      if (item.year != null) '${item.year}',
-      if (item.itemType != 'Series') runtimeLabel(item.runtime),
-      item.genres.take(2).join(' · '),
-    ].where((f) => f.isNotEmpty).toList();
+    final m = metrics;
     final rating = (item.communityRating ?? 0) > 0
         ? item.communityRating!.toStringAsFixed(1)
         : null;
     final playable = !item.isExternal;
+    final facts = <InlineSpan>[
+      if (playable)
+        TextSpan(
+          text: '● ${l10n.seerrAvailableStatus}',
+          style: const TextStyle(color: _ok, fontWeight: FontWeight.w600),
+        ),
+      for (final fact in [
+        if (item.year != null) '${item.year}',
+        if (item.itemType != 'Series') runtimeLabel(item.runtime),
+        item.genres.take(2).join(', '),
+      ])
+        if (fact.isNotEmpty) TextSpan(text: fact),
+      if (rating != null)
+        TextSpan(
+          text: '★ $rating',
+          style: const TextStyle(color: Color(0xFFF5C84C)),
+        ),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -72,73 +136,54 @@ class FHeroInfo extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              arrived ? l10n.homeHeroArrived : l10n.homeHeroFeatured,
+              (arrived ? l10n.homeHeroArrived : l10n.homeHeroFeatured)
+                  .toUpperCase(),
               style: TextStyle(
-                color: arrived ? _ok : _ink,
-                fontSize: 20,
+                color: arrived ? _ok : _kick,
+                fontSize: m.kick,
                 fontWeight: FontWeight.w600,
+                letterSpacing: m.kick * 0.16,
               ),
             ),
             if (arrived) ...[
-              const SizedBox(width: 12),
+              SizedBox(width: m.buttonGap),
               Text(
                 l10n.homeHeroArrivedFrom,
-                style: const TextStyle(color: _mute, fontSize: 20),
+                style: TextStyle(color: _mute, fontSize: m.facts),
               ),
             ],
           ],
         ),
-        const SizedBox(height: 14),
+        SizedBox(height: m.kickGap),
         title,
-        const SizedBox(height: 16),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (playable) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: _ok.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  l10n.seerrAvailableStatus,
-                  style: const TextStyle(
-                    color: _ok,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 18),
-            ],
-            for (final fact in facts) ...[
-              Text(fact, style: const TextStyle(color: _body, fontSize: 21)),
-              const SizedBox(width: 18),
-            ],
-            if (rating != null)
-              Text(
-                '★ $rating',
-                style: const TextStyle(color: Color(0xFFF5C84C), fontSize: 21),
-              ),
-          ],
-        ),
+        if (facts.isNotEmpty) ...[
+          SizedBox(height: m.factsGap),
+          Text.rich(
+            TextSpan(
+              children: [
+                for (final (i, fact) in facts.indexed) ...[
+                  if (i > 0) const TextSpan(text: '  ·  '),
+                  fact,
+                ],
+              ],
+            ),
+            maxLines: 1,
+            style: TextStyle(color: _mute, fontSize: m.facts),
+          ),
+        ],
         if ((item.overview ?? '').isNotEmpty) ...[
-          const SizedBox(height: 14),
+          SizedBox(height: m.storyGap),
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 820),
+            constraints: BoxConstraints(maxWidth: m.storyWidth),
             child: Text(
               item.overview!,
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _body, fontSize: 22, height: 1.42),
+              style: TextStyle(color: _body, fontSize: m.story, height: 1.45),
             ),
           ),
         ],
-        const SizedBox(height: 24),
+        SizedBox(height: m.buttonsGap),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -146,15 +191,17 @@ class FHeroInfo extends StatelessWidget {
               _FHeroButton(
                 icon: Icons.play_arrow_rounded,
                 label: l10n.watch,
+                metrics: m,
                 primary: true,
                 ring: focused,
                 onTap: onPlay,
               ),
-              const SizedBox(width: 14),
+              SizedBox(width: m.buttonGap),
             ],
             _FHeroButton(
               icon: Icons.info_outline_rounded,
               label: l10n.homeHeroMoreInfo,
+              metrics: m,
               primary: !playable,
               ring: focused && !playable,
               onTap: onMoreInfo,
@@ -162,12 +209,15 @@ class FHeroInfo extends StatelessWidget {
             // The dots ride on the buttons' line, so the hero ends at the
             // buttons.
             if (dots > 1) ...[
-              const SizedBox(width: 22),
+              SizedBox(width: m.buttonPadding),
               FHeroDots(
                 count: dots,
                 active: activeDot,
                 progress: progress,
                 onTap: onDot,
+                dot: m.dot,
+                bar: m.dotBar,
+                gap: m.dotGap,
               ),
             ],
           ],
@@ -177,9 +227,75 @@ class FHeroInfo extends StatelessWidget {
   }
 }
 
+/// The title's logo, as tall as it really is at the hero's width, so a wide
+/// logo leaves no hole between the kick line and the facts.
+class FHeroLogo extends StatelessWidget {
+  final String? url;
+  final FHeroMetrics metrics;
+
+  /// The written title, for a title without a logo or one that fails to load.
+  final Widget fallback;
+
+  const FHeroLogo({
+    super.key,
+    required this.url,
+    required this.metrics,
+    required this.fallback,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = this.url;
+    final width = metrics.logoWidth;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: width,
+        maxHeight: metrics.logoMaxHeight,
+      ),
+      child: url == null
+          ? fallback
+          : OfflineAwareImage(
+              imageUrl: url,
+              priority: ImageFetchPriority.high,
+              errorWidget: (_, _, _) => fallback,
+              imageBuilder: (context, provider) {
+                Widget logo() => Image(
+                  image: provider,
+                  width: width,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerLeft,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                );
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      top: 2,
+                      bottom: -2,
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+                        child: ColorFiltered(
+                          colorFilter: ColorFilter.mode(
+                            AppColorScheme.scrim.withValues(alpha: 0.4),
+                            BlendMode.srcATop,
+                          ),
+                          child: logo(),
+                        ),
+                      ),
+                    ),
+                    logo(),
+                  ],
+                );
+              },
+            ),
+    );
+  }
+}
+
 class _FHeroButton extends StatefulWidget {
   final IconData icon;
   final String label;
+  final FHeroMetrics metrics;
   final bool primary;
   final bool ring;
   final VoidCallback onTap;
@@ -187,6 +303,7 @@ class _FHeroButton extends StatefulWidget {
   const _FHeroButton({
     required this.icon,
     required this.label,
+    required this.metrics,
     required this.primary,
     required this.ring,
     required this.onTap,
@@ -202,6 +319,7 @@ class _FHeroButtonState extends State<_FHeroButton> {
   @override
   Widget build(BuildContext context) {
     final lit = widget.primary || _hover;
+    final m = widget.metrics;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hover = true),
@@ -210,17 +328,17 @@ class _FHeroButtonState extends State<_FHeroButton> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          height: 58,
-          padding: const EdgeInsets.symmetric(horizontal: 28),
+          height: m.buttonHeight,
+          padding: EdgeInsets.symmetric(horizontal: m.buttonPadding),
           decoration: BoxDecoration(
             color: lit ? Colors.white : const Color(0xFF232730),
-            borderRadius: BorderRadius.circular(29),
+            borderRadius: BorderRadius.circular(m.buttonHeight / 2),
             border: Border.all(
               color: lit ? Colors.white : Colors.white24,
-              width: 2,
+              width: 1.5,
             ),
             boxShadow: widget.ring
-                ? const [BoxShadow(color: Color(0xFF4F8CFF), spreadRadius: 4)]
+                ? const [BoxShadow(color: Color(0xFF4F8CFF), spreadRadius: 3)]
                 : null,
           ),
           child: Row(
@@ -228,16 +346,16 @@ class _FHeroButtonState extends State<_FHeroButton> {
             children: [
               Icon(
                 widget.icon,
-                size: 26,
+                size: m.buttonIcon,
                 color: lit ? const Color(0xFF111111) : Colors.white,
               ),
-              const SizedBox(width: 10),
+              SizedBox(width: m.buttonText * 0.45),
               Text(
                 widget.label,
                 style: TextStyle(
                   color: lit ? const Color(0xFF111111) : Colors.white,
-                  fontSize: 21,
-                  fontWeight: FontWeight.w700,
+                  fontSize: m.buttonText,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -256,6 +374,9 @@ class FHeroDots extends StatefulWidget {
   final int active;
   final double? Function()? progress;
   final ValueChanged<int>? onTap;
+  final double dot;
+  final double bar;
+  final double gap;
 
   const FHeroDots({
     super.key,
@@ -263,11 +384,10 @@ class FHeroDots extends StatefulWidget {
     required this.active,
     this.progress,
     this.onTap,
+    this.dot = 6,
+    this.bar = 30,
+    this.gap = 6,
   });
-
-  static const double dot = 10;
-  static const double bar = 40;
-  static const double gap = 10;
 
   @override
   State<FHeroDots> createState() => _FHeroDotsState();
@@ -275,7 +395,7 @@ class FHeroDots extends StatefulWidget {
 
 class _FHeroDotsState extends State<FHeroDots> {
   /// How often the active dot's fill moves while the slide runs. The bar is
-  /// 40 points wide and a slide lasts about ten seconds, so each step is under
+  /// some 30 points wide and a slide lasts about ten seconds, so each step is under
   /// a physical pixel at this rate and the fill looks continuous. Driving it
   /// from a vsync ticker instead asked for a new frame on every refresh (120
   /// a second on a ProMotion Mac), which kept the whole Home repainting
@@ -354,20 +474,22 @@ class _FHeroDotsState extends State<FHeroDots> {
             onTap: widget.onTap == null ? null : () => widget.onTap!(i),
             behavior: HitTestBehavior.opaque,
             child: Padding(
-              padding: EdgeInsets.only(
-                right: i == widget.count - 1 ? 0 : FHeroDots.gap,
+              // The dots are small, so the room around each takes the click.
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.gap / 2,
+                vertical: 10,
               ),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeOutCubic,
-                width: i == widget.active ? FHeroDots.bar : FHeroDots.dot,
-                height: FHeroDots.dot,
+                width: i == widget.active ? widget.bar : widget.dot,
+                height: widget.dot,
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: i == widget.active
                       ? Colors.white.withValues(alpha: 0.32)
                       : Colors.white54,
-                  borderRadius: BorderRadius.circular(FHeroDots.dot / 2),
+                  borderRadius: BorderRadius.circular(widget.dot / 2),
                 ),
                 child: i == widget.active
                     ? Align(
