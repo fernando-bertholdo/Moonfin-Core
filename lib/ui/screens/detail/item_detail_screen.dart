@@ -155,6 +155,7 @@ import '../../../util/audio_track_logic.dart';
 import '../../../util/artwork_request_size.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/signed_in_server_features.dart';
+import '../../widgets/quality/quality_chips.dart';
 import 'detail_layout_metrics.dart';
 import 'play_item_on_screen.dart';
 
@@ -4341,6 +4342,23 @@ class _HeaderSection extends StatelessWidget {
               fontSize: isMobile ? 13 : null,
             ),
             textAlign: isMobile ? TextAlign.center : null,
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (!isMobile &&
+            !viewModel.isSeerrOnly &&
+            item.mediaSources.isNotEmpty &&
+            prefs.get(UserPreferences.detailShowTechnicalDetails)) ...[
+          const SizedBox(height: 6),
+          AboutThisVersion(
+            source: selectedMediaSource ?? item.mediaSources.first,
+            heading: AppLocalizations.of(context).qualityAboutThisVersion,
+            pictureLabel: AppLocalizations.of(context).qualityPicture,
+            soundLabel: AppLocalizations.of(context).qualitySound,
+            subtitlesLabel: AppLocalizations.of(context).qualitySubtitles,
+            fileLabel: AppLocalizations.of(context).qualityFile,
+            otherVersions: item.mediaSources.length - 1,
+            otherVersionsLabel: AppLocalizations.of(context).qualityOtherVersions,
           ),
           const SizedBox(height: 8),
         ],

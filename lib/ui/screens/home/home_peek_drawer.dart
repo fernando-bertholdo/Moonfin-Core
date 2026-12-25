@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../data/models/aggregated_item.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../widgets/bounded_network_image.dart';
+import '../../widgets/quality/quality_chips.dart';
 import 'home_row_card_image.dart';
 
 /// Which way the details drawer was left, so the Home can put focus back on
@@ -220,6 +221,13 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
                           color: Colors.white70,
                           fontSize: 14 * s,
                         ),
+                      ),
+                      QualityChipsFor(
+                        item: item,
+                        scale: s,
+                        availableLabel: l10n.qualityAvailableIn,
+                        otherVersionsLabel: l10n.qualityOtherVersions,
+                        padding: EdgeInsets.only(top: 9 * s),
                       ),
                       if (overview.isNotEmpty) ...[
                         SizedBox(height: 10 * s),
