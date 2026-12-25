@@ -36,8 +36,8 @@ void main() {
       _r('2', RequestStage.queued, 'Ruptura', tv: true),
       _r('3', RequestStage.ready, 'Chihiro'),
     ], _t)!;
-    expect(s.title, '2 a caminho');
-    expect(s.line, '1 pronto · Paprika preparando');
+    expect(s.title, '2 a caminho · 1 pronto');
+    expect(s.line, 'Paprika preparando');
   });
 
   test('only finished ones read as prontos', () {

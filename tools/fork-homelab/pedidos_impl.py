@@ -191,6 +191,7 @@ def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
         if v and v['media_status'] == 5 and e != 'pronto':
             e = 'pronto'
             r = dict(r, jellyfin=(v['atualizado'] or agora).strftime('%Y-%m-%d %H:%M'))
+        rq = str(r.get('req_id'))
         # recusado no Seerr: some da lista; falhou: precisa de atencao.
         if v and v['req_status'] == 3: continue
         if v and v['req_status'] == 4 and e != 'pronto': e = 'atencao'
@@ -212,6 +213,8 @@ def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
             if v and prev and v < prev: v = prev
             quando[k] = v
             if v: prev = v
+        # o registro e o Seerr trazem a hora do arquivo; vale a hora em que o pedido foi visto pronto.
+        if e == 'pronto': quando['pronto'] = _hora_pronto(rq, agora) or quando['pronto']
         if e == 'pronto' and (agora - quando['pronto']).total_seconds() > JANELA_PRONTO_H * 3600: continue
         if e != 'pronto' and (agora - quando['pedido']).days > JANELA_ABERTO_D: continue
         try:
@@ -219,6 +222,7 @@ def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
         except Exception:
             fase, passo, prog, det, lento, versao = ('pronto' if e == 'pronto' else e if e in ('em_breve', 'atencao') else 'fila'), None, None, None, False, None
             hor = {'pedido': quando['pedido'], 'fila': quando['busca'] or quando['pedido'], 'preparo': quando['preparo'], 'pronto': quando['pronto']}
+        if fase != 'pronto': _aberto[rq] = agora
         leg = bool((r.get('ptbr') or '').strip())
         if fase == 'pronto' and e != 'pronto':
             e, quando = 'pronto', dict(quando, pronto=hor.get('pronto'))
@@ -343,6 +347,17 @@ def _visto(chave, quando):
         pass
     return quando
 
+_aberto = {}
+
+def _hora_pronto(rq, agora):
+    """Hora em que o pedido foi visto pronto. So marca agora se ele estava aberto ha poucos minutos."""
+    chave = 'jf:%s' % rq
+    v = _carrega_vistos().get(chave)
+    if v: return datetime.datetime.strptime(v, '%Y-%m-%d %H:%M:%S')
+    antes = _aberto.get(rq)
+    if antes and (agora - antes).total_seconds() <= 300: return _visto(chave, agora)
+    return None
+
 def _link_filme(imdb):
     """Caminho do link de video do filme na biblioteca (sem tocar no mount), ou None."""
     if not re.fullmatch(r'tt\d+', imdb or ''): return None
@@ -424,6 +439,9 @@ def ao_vivo(r, e, quando, agora, riven, rd):
         if isinstance(lp, (int, float)) and 0 <= lp <= 100: prog = lp / 100.0
     elif isinstance(reserva, dict) and reserva.get('acionado') and not reserva.get('fim'):
         passo, ini = 'baixando', _ep(reserva.get('acionado'))
+    elif isinstance(reserva, dict) and reserva.get('fim') and reserva.get('ok'):
+        # atalho entregou na nuvem; falta so o link da biblioteca aparecer.
+        passo, ini = 'biblioteca', _ep(reserva.get('fim')) or _ep(reserva.get('acionado'))
     elif e == 'atencao' or (isinstance(done, dict) and done.get('how') in FALHA) or it.get('estado') == 'Failed':
         return 'atencao', None, None, TEXTO['atencao'][1], False, hor, versao
     elif ultimo and (not it.get('scraped') or ultimo >= it['scraped']):

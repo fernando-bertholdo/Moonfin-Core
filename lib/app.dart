@@ -44,6 +44,7 @@ import 'ui/navigation/destinations.dart';
 import 'ui/navigation/home_refresh_bus.dart';
 import 'ui/theme/app_theme.dart';
 import 'ui/theme/app_theme_controller.dart';
+import 'ui/widgets/pedidos/request_island.dart';
 import 'ui/widgets/app_update_banner.dart';
 import 'ui/widgets/cast_mini_player.dart';
 import 'ui/widgets/video_mini_player.dart';
@@ -1182,13 +1183,20 @@ class _ConnectivityListenerState extends ConsumerState<_ConnectivityListener>
       _seerrNotificationSub = GetIt.instance<PluginSyncService>()
           .seerrNotifications
           .listen(
-            (event) => notificationService.show(
-              event.title,
-              event.body,
-              event.route,
-              requestId: event.requestId,
-              isRequest: event.isRequest,
-            ),
+            (event) {
+              // Fork: the requests capsule already said it.
+              if (!event.isRequest &&
+                  requestAlreadyTold(event.route, event.body)) {
+                return;
+              }
+              notificationService.show(
+                event.title,
+                event.body,
+                event.route,
+                requestId: event.requestId,
+                isRequest: event.isRequest,
+              );
+            },
           );
     }
     if (GetIt.instance.isRegistered<ServerMessagesService>()) {

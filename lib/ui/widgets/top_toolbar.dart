@@ -1997,27 +1997,41 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
       builder: (context, _) => hasVisibleRequests
           ? Padding(
               padding: EdgeInsets.only(right: showClock ? 10 : 0),
-              child: requestProgress.visibleInCapsule.isEmpty
-                  ? pill(const RequestIslandSlot(divider: false), padding: 11)
-                  : pill(
-                      const Padding(
-                        padding: EdgeInsets.only(right: 6),
-                        child: RequestIslandSlot(divider: false),
+              child: RequestHoverButton(
+                onTap: () => showRequestTimeline(context),
+                child: requestProgress.visibleInCapsule.isEmpty
+                    ? pill(const RequestIslandSlot(divider: false), padding: 11)
+                    : pill(
+                        const Padding(
+                          padding: EdgeInsets.only(right: 6),
+                          child: RequestIslandSlot(divider: false),
+                        ),
                       ),
-                    ),
+              ),
             )
           : const SizedBox.shrink(),
     );
     Widget pair(List<Widget> children) => LayoutBuilder(
-      builder: (context, c) => CompositedTransformTarget(
-        link: requestIslandLink,
-        child: SizedBox(
-          height: c.maxHeight.isFinite ? c.maxHeight : 56,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
-          ),
+      builder: (context, c) => SizedBox(
+        height: c.maxHeight.isFinite ? c.maxHeight : 56,
+        child: Stack(
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: 0,
+              child: CompositedTransformTarget(
+                link: requestIslandLink,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ],
         ),
       ),
     );

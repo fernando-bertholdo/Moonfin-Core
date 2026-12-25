@@ -32,10 +32,11 @@ String _shortStep(RequestStage s) => switch (s) {
   final lead = open.first;
   final leadLine = '${titleOf(lead)} ${_shortStep(lead.stage)}';
   return (
-    title: '${open.length} a caminho',
-    line: ready.isEmpty
-        ? leadLine
-        : '${_count(ready.length, 'pronto', 'prontos')} · $leadLine',
+    title: [
+      '${open.length} a caminho',
+      if (ready.isNotEmpty) _count(ready.length, 'pronto', 'prontos'),
+    ].join(' · '),
+    line: leadLine,
   );
 }
 

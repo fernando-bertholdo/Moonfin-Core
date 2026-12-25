@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 import 'package:moonfin_design/moonfin_design.dart';
@@ -30,8 +31,13 @@ RequestProgressService get requestProgress {
   return s;
 }
 
-/// Where the clock's capsule sits, so alerts and the timeline hang from it.
+/// The right edge of the clock's capsule, so alerts and the timeline hang from
+/// it. An edge and not the whole capsule: the follower doesn't hear of a leader
+/// that changes width, and the requests pill changes with every step.
 final requestIslandLink = LayerLink();
+
+/// The list is open: its own rows already tell the news.
+bool _timelineOpen = false;
 
 const _kOkText = Color(0xFFB9F5D0);
 
@@ -169,6 +175,21 @@ void openRequest(RequestProgress r) {
   );
 }
 
+/// Whether the capsule already tells that a title is ready, so the server's own
+/// "available" banner, matched by its page or by the title in its text, would
+/// only repeat it.
+bool requestAlreadyTold(String route, String body) {
+  final id = RegExp(r'^/seerr/media/(\d+)').firstMatch(route)?.group(1);
+  final ready = _service?.visible.where((r) => r.stage == RequestStage.ready);
+  return ready?.any(
+        (r) =>
+            '${r.tmdbId}' == id ||
+            (r.title.isNotEmpty && body.startsWith('${r.title} (')) ||
+            body.startsWith('${requestTitle(r)} ('),
+      ) ??
+      false;
+}
+
 OverlayEntry? _alertEntry;
 Timer? _alertTimer;
 
@@ -189,6 +210,11 @@ void _gather(RequestProgressEvent e) {
   _gatherTimer = Timer(_gatherFor, () {
     final burst = List.of(_gathered);
     _gathered.clear();
+    if (_timelineOpen) return;
+    // Something ready to play outranks a subtitle that arrived for another.
+    if (burst.any((e) => e.becameReady && !e.subtitleArrived)) {
+      burst.removeWhere((e) => e.subtitleArrived);
+    }
     final group = groupedRequestAlert(burst, requestTitle);
     if (group == null) {
       _alert(burst.last);
@@ -301,8 +327,89 @@ void _alert(RequestProgressEvent e) {
 
 // ---------------------------------------------------------------------------
 
-/// A ring that fills as the request moves, around the poster, with a check
-/// when it is ready.
+/// Counts seconds for the rings and bars of something being worked on, about 30
+/// times a second (the capsule is always on screen, so not at the display's
+/// rate). Still when not [active], out of sight, or with reduced motion.
+class RequestMotion extends StatefulWidget {
+  final bool active;
+  final Widget Function(BuildContext context, ValueListenable<double> seconds)
+  builder;
+
+  const RequestMotion({super.key, required this.active, required this.builder});
+
+  @override
+  State<RequestMotion> createState() => _RequestMotionState();
+}
+
+class _RequestMotionState extends State<RequestMotion> {
+  static const _frame = Duration(milliseconds: 33);
+  final _seconds = ValueNotifier<double>(0);
+  late final AppLifecycleListener _life;
+  Timer? _timer;
+  bool _shown = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _life = AppLifecycleListener(
+      onHide: () => _show(false),
+      onShow: () => _show(true),
+    );
+  }
+
+  void _show(bool v) {
+    _shown = v;
+    if (mounted) _sync();
+  }
+
+  void _sync() {
+    final run =
+        widget.active &&
+        _shown &&
+        TickerMode.valuesOf(context).enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (!run) {
+      _timer?.cancel();
+      _timer = null;
+    } else {
+      _timer ??= Timer.periodic(
+        _frame,
+        (_) => _seconds.value += _frame.inMilliseconds / 1000,
+      );
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(RequestMotion old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    _timer?.cancel();
+    _seconds.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      RepaintBoundary(child: widget.builder(context, _seconds));
+}
+
+/// Being worked on right now, by an amount nobody measures.
+bool _spins(RequestProgress r) =>
+    r.stage == RequestStage.preparing && !r.isMeasured;
+
+/// A ring that fills as the request moves, around the poster. Ready, the ring
+/// closes in green and a small check sits on its edge, the poster still there.
 class RequestProgressRing extends StatelessWidget {
   final RequestProgress request;
   final double size;
@@ -322,42 +429,74 @@ class RequestProgressRing extends StatelessWidget {
     final measured = request.isMeasured;
     final poster = showPoster ? requestPosterUrl(request, width: 92) : null;
     final stroke = math.max(2.5, size * .1);
+    final check = Icon(
+      Icons.check_rounded,
+      size: poster == null ? size * .5 : size * .3,
+      color: Colors.white,
+    );
     return SizedBox.square(
       dimension: size,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: request.overall),
-        duration: const Duration(milliseconds: 700),
-        curve: Curves.easeOutCubic,
-        builder: (context, value, _) => CustomPaint(
-          painter: _RingPainter(value, color, stroke, waiting: !measured),
-          child: Padding(
+      child: Stack(
+        clipBehavior: Clip.none,
+        fit: StackFit.expand,
+        children: [
+          TweenAnimationBuilder<double>(
+            tween: Tween(end: request.overall),
+            duration: const Duration(milliseconds: 700),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => RequestMotion(
+              active: _spins(request),
+              builder: (context, seconds) => CustomPaint(
+                painter: _RingPainter(
+                  value,
+                  color,
+                  stroke,
+                  waiting: !measured,
+                  seconds: seconds,
+                ),
+              ),
+            ),
+          ),
+          Padding(
             padding: EdgeInsets.all(stroke + 1.5),
-            child: ready
-                ? DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Center(
-                      child: Icon(
-                        Icons.check_rounded,
-                        size: size * .5,
-                        color: Colors.white,
-                      ),
-                    ),
-                  )
-                : poster == null
-                ? null
-                : ClipOval(
+            child: poster != null
+                ? ClipOval(
                     child: Image.network(
                       poster,
                       fit: BoxFit.cover,
                       alignment: const Alignment(0, -.4),
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
-                  ),
+                  )
+                : ready
+                ? DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Center(child: check),
+                  )
+                : null,
           ),
-        ),
+          if (ready && poster != null)
+            Positioned(
+              right: -size * .06,
+              bottom: -size * .06,
+              width: size * .44,
+              height: size * .44,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: const Color(0xFF1C1C20),
+                    width: math.max(1.5, size * .045),
+                  ),
+                ),
+                child: Center(child: check),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -372,7 +511,16 @@ class _RingPainter extends CustomPainter {
   /// over the finished part, instead of a guessed fill.
   final bool waiting;
 
-  _RingPainter(this.value, this.color, this.stroke, {this.waiting = false});
+  /// Turns the dashes, a lap every six seconds.
+  final ValueListenable<double>? seconds;
+
+  _RingPainter(
+    this.value,
+    this.color,
+    this.stroke, {
+    this.waiting = false,
+    this.seconds,
+  }) : super(repaint: seconds);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -394,8 +542,15 @@ class _RingPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke
         ..color = color.withValues(alpha: .9);
+      final turn = (seconds?.value ?? 0) / 6 * math.pi * 2;
       for (var i = 0; i < dashes; i++) {
-        canvas.drawArc(r, -math.pi / 2 + i * sweep, sweep * .5, false, dash);
+        canvas.drawArc(
+          r,
+          turn - math.pi / 2 + i * sweep,
+          sweep * .5,
+          false,
+          dash,
+        );
       }
       return;
     }
@@ -417,7 +572,8 @@ class _RingPainter extends CustomPainter {
       old.value != value ||
       old.color != color ||
       old.stroke != stroke ||
-      old.waiting != waiting;
+      old.waiting != waiting ||
+      old.seconds != seconds;
 }
 
 /// Rebuilds [builder] whenever the requests or their posters change, and
@@ -478,62 +634,56 @@ class RequestIslandSlot extends StatelessWidget {
           // to a day.
           child = s.visible.isEmpty
               ? const SizedBox(height: 1)
-              : _tappable(
-                  context,
-                  _RingStack(requests: s.visible.take(1).toList()),
-                );
+              : _RingStack(requests: s.visible.take(1).toList());
         } else {
           final line = summary?.line ?? _slotLine(lead);
-          child = _tappable(
-            context,
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _RingStack(requests: list),
-                const SizedBox(width: 10),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 220),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        summary?.title ?? requestTitle(lead),
+          child = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _RingStack(requests: list),
+              const SizedBox(width: 10),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 240),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      summary?.title ?? requestTitle(lead),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.15,
+                      ),
+                    ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      child: Text(
+                        line,
+                        key: ValueKey(line),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          height: 1.15,
+                        style: TextStyle(
+                          color: allReady ? _kOkText : Colors.white70,
+                          fontSize: 12,
+                          height: 1.2,
                         ),
                       ),
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 300),
-                        child: Text(
-                          line,
-                          key: ValueKey(line),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: allReady ? _kOkText : Colors.white70,
-                            fontSize: 12,
-                            height: 1.2,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                if (divider)
-                  Container(
-                    width: 1,
-                    height: 26,
-                    margin: const EdgeInsets.only(left: 14, right: 14),
-                    color: Colors.white.withValues(alpha: .18),
-                  ),
-              ],
-            ),
+              ),
+              if (divider)
+                Container(
+                  width: 1,
+                  height: 26,
+                  margin: const EdgeInsets.only(left: 14, right: 14),
+                  color: Colors.white.withValues(alpha: .18),
+                ),
+            ],
           );
         }
         return AnimatedSize(
@@ -545,13 +695,56 @@ class RequestIslandSlot extends StatelessWidget {
       },
     );
   }
+}
 
-  Widget _tappable(BuildContext context, Widget child) => MouseRegion(
+/// A button that grows and lights up a little under the mouse and gives when
+/// pressed, over its whole surface.
+class RequestHoverButton extends StatefulWidget {
+  final VoidCallback onTap;
+  final Widget child;
+
+  const RequestHoverButton({
+    super.key,
+    required this.onTap,
+    required this.child,
+  });
+
+  @override
+  State<RequestHoverButton> createState() => _RequestHoverButtonState();
+}
+
+class _RequestHoverButtonState extends State<RequestHoverButton> {
+  bool _hover = false;
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
     cursor: SystemMouseCursors.click,
+    onEnter: (_) => setState(() => _hover = true),
+    onExit: (_) => setState(() => _hover = false),
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => showRequestTimeline(context),
-      child: child,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapCancel: () => setState(() => _down = false),
+      onTapUp: (_) => setState(() => _down = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _down
+            ? .97
+            : _hover
+            ? 1.03
+            : 1,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(99),
+            color: Colors.white.withValues(alpha: _hover ? .1 : 0),
+          ),
+          child: widget.child,
+        ),
+      ),
     ),
   );
 }
@@ -761,6 +954,7 @@ class _IslandAlertState extends State<_IslandAlert>
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
@@ -842,34 +1036,31 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fg = solid ? Colors.black : Colors.white;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          height: 30,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            color: solid ? Colors.white : Colors.white.withValues(alpha: .14),
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 18, color: fg),
-                const SizedBox(width: 4),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+    return RequestHoverButton(
+      onTap: onTap,
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: solid ? Colors.white : Colors.white.withValues(alpha: .14),
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18, color: fg),
+              const SizedBox(width: 4),
             ],
-          ),
+            Text(
+              label,
+              style: TextStyle(
+                color: fg,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -882,6 +1073,7 @@ class _Pill extends StatelessWidget {
 void showRequestTimeline(BuildContext context, {int? tmdbId}) {
   _closeAlert();
   final linked = requestIslandLink.leader != null;
+  _timelineOpen = true;
   showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -921,7 +1113,7 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
         child: child,
       ),
     ),
-  );
+  ).whenComplete(() => _timelineOpen = false);
 }
 
 class _TimelineList extends StatelessWidget {
@@ -1150,7 +1342,11 @@ class _StepCell extends StatelessWidget {
               ? SizedBox(
                   height: 4,
                   width: double.infinity,
-                  child: CustomPaint(painter: _StripesPainter(color)),
+                  child: RequestMotion(
+                    active: true,
+                    builder: (context, seconds) =>
+                        CustomPaint(painter: _StripesPainter(color, seconds)),
+                  ),
                 )
               : TweenAnimationBuilder<double>(
                   tween: Tween(end: fill),
@@ -1183,7 +1379,10 @@ class _StepCell extends StatelessWidget {
 class _StripesPainter extends CustomPainter {
   final Color color;
 
-  _StripesPainter(this.color);
+  /// Slides the stripes to the right, one every second.
+  final ValueListenable<double> seconds;
+
+  _StripesPainter(this.color, this.seconds) : super(repaint: seconds);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1193,7 +1392,8 @@ class _StripesPainter extends CustomPainter {
     );
     final p = Paint()..color = color;
     const w = 5.0;
-    for (var x = -size.height; x < size.width; x += w * 2) {
+    final shift = seconds.value % 1 * w * 2;
+    for (var x = shift - size.height - w * 2; x < size.width; x += w * 2) {
       canvas.drawPath(
         Path()
           ..moveTo(x, size.height)
@@ -1207,7 +1407,8 @@ class _StripesPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_StripesPainter old) => old.color != color;
+  bool shouldRepaint(_StripesPainter old) =>
+      old.color != color || old.seconds != seconds;
 }
 
 /// The Seerr status chip, showing the request's step while the homelab has
@@ -1249,12 +1450,16 @@ class RequestStageChip extends StatelessWidget {
                 child: TweenAnimationBuilder<double>(
                   tween: Tween(end: r.overall),
                   duration: const Duration(milliseconds: 600),
-                  builder: (context, v, _) => CustomPaint(
-                    painter: _RingPainter(
-                      v,
-                      Colors.white,
-                      2.4,
-                      waiting: !r.isMeasured,
+                  builder: (context, v, _) => RequestMotion(
+                    active: _spins(r),
+                    builder: (context, seconds) => CustomPaint(
+                      painter: _RingPainter(
+                        v,
+                        Colors.white,
+                        2.4,
+                        waiting: !r.isMeasured,
+                        seconds: seconds,
+                      ),
                     ),
                   ),
                 ),
