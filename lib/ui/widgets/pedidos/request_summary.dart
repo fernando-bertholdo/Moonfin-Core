@@ -35,13 +35,17 @@ String _shortStep(RequestStage s) => switch (s) {
   final leadLine = lead.stage == RequestStage.subtitle
       ? 'Buscando a legenda'
       : '${titleOf(lead)} ${_shortStep(lead.stage)}';
-  return (
-    title: [
-      '${open.length} a caminho',
-      if (ready.isNotEmpty) _count(ready.length, 'pronto', 'prontos'),
-    ].join(' · '),
-    line: leadLine,
-  );
+  return (title: requestsCount(visible), line: leadLine);
+}
+
+/// "1 a caminho · 2 prontos".
+String requestsCount(List<RequestProgress> list) {
+  final ready = list.where((r) => r.stage == RequestStage.ready).length;
+  final open = list.length - ready;
+  return [
+    if (open > 0) '$open a caminho',
+    if (ready > 0) _count(ready, 'pronto', 'prontos'),
+  ].join(' · ');
 }
 
 String _names(

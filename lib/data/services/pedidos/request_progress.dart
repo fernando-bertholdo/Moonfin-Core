@@ -93,6 +93,9 @@ class RequestProgress {
   final bool slow;
   final bool hasPortugueseSubtitle;
 
+  /// Ready, but the search for a Portuguese subtitle found none.
+  final bool subtitleMissing;
+
   /// Whether the subtitle is a step of its own for this request.
   final bool hasSubtitleStep;
   final Map<RequestStage, DateTime> times;
@@ -115,6 +118,7 @@ class RequestProgress {
     this.version,
     this.slow = false,
     this.hasSubtitleStep = false,
+    this.subtitleMissing = false,
     this.requestedAt,
   });
 
@@ -164,6 +168,7 @@ class RequestProgress {
           ? RequestStage.subtitle
           : RequestStage.fromWire(etapa),
       hasSubtitleStep: json['etapa_legenda'] == true,
+      subtitleMissing: json['legenda'] == 'nao_veio',
       step:
           RequestStep.fromWire(json['passo']) ??
           (etapa == 'biblioteca' ? RequestStep.arriving : null),

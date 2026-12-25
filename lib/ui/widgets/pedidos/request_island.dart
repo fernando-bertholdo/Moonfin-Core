@@ -43,9 +43,13 @@ bool _timelineOpen = false;
 /// How narrow the list can get before its steps are squeezed.
 const _kListWidth = 400.0;
 
-/// What the requests pill grows by while the list is open, when a short title
-/// leaves it narrower than the list, so both edges still line up.
-final _slotExtra = ValueNotifier<double>(0);
+/// The list on screen: how wide the pill's content gets as its header, and the
+/// one title it is about when opened from that title's page.
+typedef _OpenList = ({double width, int? tmdbId});
+final _openList = ValueNotifier<_OpenList?>(null);
+
+/// How wide the pill's content is while the list is closed.
+final _slotWidth = ValueNotifier<double>(0);
 
 /// How wide the capsule is (requests pill and clock), so what hangs from it is
 /// never narrower and both edges line up.
@@ -57,18 +61,28 @@ class RequestIslandMeasure extends SingleChildRenderObjectWidget {
   const RequestIslandMeasure({super.key, required Widget super.child});
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderMeasure();
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasure(_islandWidth);
+}
+
+class _RequestSlotMeasure extends SingleChildRenderObjectWidget {
+  const _RequestSlotMeasure({required Widget super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasure(_slotWidth);
 }
 
 class _RenderMeasure extends RenderProxyBox {
+  _RenderMeasure(this.width);
+  final ValueNotifier<double> width;
+
   @override
   void performLayout() {
     super.performLayout();
-    final width = size.width;
-    if (width == _islandWidth.value) return;
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _islandWidth.value = width,
-    );
+    final now = size.width;
+    if (now == width.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => width.value = now);
   }
 }
 
@@ -648,10 +662,11 @@ class _ListenState extends State<_Listen> {
 // ---------------------------------------------------------------------------
 // The clock's capsule.
 
-/// What the requests pill beside the clock holds: ring, title and step.
-/// Several requests stack their rings under a count ("3 a caminho"). After
-/// the first hour a finished request shrinks to just its ring, for up to a
-/// day. Click opens the list. Takes no room when there is nothing to show.
+/// What the requests pill beside the clock holds: rings, title and step.
+/// Several requests stack their rings under a count ("3 a caminho"). An hour
+/// after everything finished only the rings stay, for up to a day. While the
+/// list is open the pill is its header, as wide as it. Takes no room when
+/// there is nothing to show.
 class RequestIslandSlot extends StatelessWidget {
   /// Draws the divider that separates it from the clock.
   final bool divider;
@@ -660,85 +675,128 @@ class RequestIslandSlot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Listen(
-      builder: (context, s) {
-        final list = s.visibleInCapsule;
-        final lead = list.isEmpty ? null : list.first;
-        final summary = requestsSummary(list, requestTitle);
-        final allReady =
-            lead != null && list.every((r) => r.stage == RequestStage.ready);
-        final Widget child;
-        if (lead == null) {
-          // After the capsule's hour: just the newest finished ring, for up
-          // to a day.
-          child = s.visible.isEmpty
-              ? const SizedBox(height: 1)
-              : _RingStack(requests: s.visible.take(1).toList());
-        } else {
-          final line = summary?.line ?? _slotLine(lead);
-          child = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _RingStack(requests: list),
-              const SizedBox(width: 10),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 240),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      summary?.title ?? requestTitle(lead),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        height: 1.15,
-                      ),
-                    ),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 300),
-                      child: Text(
-                        line,
-                        key: ValueKey(line),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: allReady ? _kOkText : Colors.white70,
-                          fontSize: 12,
-                          height: 1.2,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (divider)
-                Container(
-                  width: 1,
-                  height: 26,
-                  margin: const EdgeInsets.only(left: 14, right: 14),
-                  color: Colors.white.withValues(alpha: .18),
-                ),
-            ],
-          );
-        }
-        return AnimatedSize(
-          duration: const Duration(milliseconds: 420),
+    return ValueListenableBuilder<_OpenList?>(
+      valueListenable: _openList,
+      builder: (context, open, _) => _Listen(
+        builder: (context, s) => AnimatedSize(
+          duration: Duration(milliseconds: open == null ? 420 : 240),
           curve: Curves.easeOutCubic,
-          alignment: Alignment.centerRight,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _slotExtra,
-            child: child,
-            builder: (context, extra, child) => Padding(
-              padding: EdgeInsets.only(right: extra),
-              child: child,
+          // The rings hold on to the pill's left edge as it moves.
+          alignment: Alignment.centerLeft,
+          child: open != null ? _header(s, open) : _closed(s),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(RequestProgressService s, _OpenList open) {
+    final one = open.tmdbId == null ? null : s.forTmdb(open.tmdbId!);
+    final list = one == null ? s.visible : [one];
+    final lone = list.length == 1 ? list.first : null;
+    final at = _hhmm(lone?.requestedAt);
+    return SizedBox(
+      width: open.width,
+      child: Row(
+        children: [
+          _RingStack(requests: list),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _SlotText(
+              title: lone == null ? 'Pedidos' : 'Pedido',
+              line: at.isEmpty ? requestsCount(list) : 'Feito às $at',
             ),
           ),
-        );
-      },
+          const Icon(
+            Icons.keyboard_arrow_up_rounded,
+            size: 20,
+            color: Colors.white54,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _closed(RequestProgressService s) {
+    // Always every request the list has, so opening it brings no surprise.
+    final list = s.visible;
+    if (list.isEmpty) return const SizedBox(height: 1);
+    if (s.visibleInCapsule.isEmpty) {
+      // After the capsule's hour: just the finished rings, for up to a day.
+      return _RequestSlotMeasure(child: _RingStack(requests: list));
+    }
+    final lead = list.first;
+    final summary = requestsSummary(list, requestTitle);
+    final allReady = list.every((r) => r.stage == RequestStage.ready);
+    return _RequestSlotMeasure(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _RingStack(requests: list),
+          const SizedBox(width: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: _SlotText(
+              title: summary?.title ?? requestTitle(lead),
+              line: summary?.line ?? requestLine(lead),
+              ready: allReady,
+            ),
+          ),
+          if (divider)
+            Container(
+              width: 1,
+              height: 26,
+              margin: const EdgeInsets.only(left: 14, right: 14),
+              color: Colors.white.withValues(alpha: .18),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SlotText extends StatelessWidget {
+  final String title;
+  final String line;
+  final bool ready;
+
+  const _SlotText({
+    required this.title,
+    required this.line,
+    this.ready = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            height: 1.15,
+          ),
+        ),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 300),
+          child: Text(
+            line,
+            key: ValueKey(line),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: ready ? _kOkText : Colors.white70,
+              fontSize: 12,
+              height: 1.2,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -814,7 +872,8 @@ class _RingStack extends StatelessWidget {
         showPoster: true,
       );
     }
-    return SizedBox(
+    final more = requests.length - shown.length;
+    final stack = SizedBox(
       width: _size + _step * (shown.length - 1),
       height: _size,
       child: Stack(
@@ -837,10 +896,24 @@ class _RingStack extends StatelessWidget {
         ],
       ),
     );
+    if (more <= 0) return stack;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        stack,
+        const SizedBox(width: 6),
+        Text(
+          '+$more',
+          style: const TextStyle(
+            color: Colors.white70,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
   }
 }
-
-String _slotLine(RequestProgress r) => requestLine(r);
 
 /// Something for the capsule to show: requests in view, or finished ones from
 /// the last day behind the dot.
@@ -1131,7 +1204,10 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
   final linked = requestIslandLink.leader != null;
   _timelineOpen = true;
   if (linked && _islandWidth.value > 0) {
-    _slotExtra.value = math.max(0, _kListWidth - _islandWidth.value);
+    _openList.value = (
+      width: _slotWidth.value + math.max(0, _kListWidth - _islandWidth.value),
+      tmdbId: tmdbId,
+    );
   }
   showGeneralDialog<void>(
     context: context,
@@ -1174,7 +1250,7 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
     ),
   ).whenComplete(() {
     _timelineOpen = false;
-    _slotExtra.value = 0;
+    _openList.value = null;
   });
 }
 
@@ -1212,7 +1288,10 @@ class _TimelineList extends StatelessWidget {
                       height: 28,
                       color: Colors.white.withValues(alpha: .1),
                     ),
-                  _TimelineEntry(request: list[i]),
+                  // Among others, what is done needs no steps: just its line.
+                  tmdbId == null && list[i].stage == RequestStage.ready
+                      ? _ReadyEntry(request: list[i])
+                      : _TimelineEntry(request: list[i]),
                 ],
               ],
             ),
@@ -1375,6 +1454,66 @@ class _TimelineEntry extends StatelessWidget {
             ],
           ),
         ],
+      ],
+    );
+  }
+}
+
+/// A finished request in the list: its poster, when it got ready and the button.
+class _ReadyEntry extends StatelessWidget {
+  final RequestProgress request;
+
+  const _ReadyEntry({required this.request});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = request;
+    final at = _hhmm(r.times[RequestStage.ready]);
+    return Row(
+      children: [
+        RequestProgressRing(request: r, size: 40, showPoster: true),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                requestTitle(r),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              Text(
+                r.subtitleMissing
+                    ? r.text
+                    : at.isEmpty
+                    ? 'Pronto'
+                    : 'Pronto às $at',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: requestColor(r),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        _Pill(
+          label: 'Assistir',
+          icon: Icons.play_arrow_rounded,
+          solid: true,
+          onTap: () {
+            Navigator.of(context).maybePop();
+            openRequest(r);
+          },
+        ),
       ],
     );
   }

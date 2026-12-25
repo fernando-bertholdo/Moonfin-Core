@@ -128,4 +128,92 @@ void main() {
     await tester.pumpAndSettle();
     expect(glass(), 400);
   });
+
+  testWidgets('the pill shows every request and opens as the list header', (
+    tester,
+  ) async {
+    late BuildContext context;
+    final done = DateTime.now().subtract(const Duration(minutes: 95));
+    RequestProgress ready(int id) => RequestProgress(
+      id: '$id',
+      isTv: false,
+      tmdbId: id,
+      title: 'Filme $id',
+      stage: RequestStage.ready,
+      text: 'Pronto para assistir',
+      detail: null,
+      fraction: null,
+      hasPortugueseSubtitle: true,
+      times: {RequestStage.ready: done},
+    );
+    requestProgress.apply([ready(1), ready(2)]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (c) {
+            context = c;
+            return Align(
+              alignment: Alignment.topRight,
+              child: SizedBox(
+                height: 58,
+                child: Stack(
+                  children: [
+                    const RequestIslandMeasure(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RequestIslandSlot(divider: false),
+                          SizedBox(width: 90),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      width: 0,
+                      child: CompositedTransformTarget(
+                        link: requestIslandLink,
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    final slot = find.byType(RequestIslandSlot);
+    final closed = tester.getSize(slot).width;
+    expect(
+      find.descendant(of: slot, matching: find.byType(RequestProgressRing)),
+      findsNWidgets(2),
+    );
+    expect(find.text('Pedidos'), findsNothing);
+
+    showRequestTimeline(context);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Pedidos'), findsOneWidget);
+    expect(find.text('2 prontos'), findsOneWidget);
+    expect(
+      tester.getRect(slot).left,
+      tester.getRect(find.byType(RequestHangingGlass)).left,
+    );
+
+    Navigator.of(context).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.getSize(slot).width, closed);
+    await tester.pumpWidget(const SizedBox());
+    // Lets the poster's retry run out.
+    await tester.pump(const Duration(seconds: 20));
+    requestProgress.dispose();
+  });
 }
