@@ -188,6 +188,7 @@ class MainFlutterWindow: NSWindow {
   private var touchBridge: DirectTouchBridge?
   private var sfSymbolChannel: FlutterMethodChannel?
   private var downloadDirChannel: FlutterMethodChannel?
+  private var displayHdrChannel: FlutterMethodChannel?
   private var gameChannel: NativeGameChannel?
   private var aetherVideoChannel: AetherVideoChannel?
   private var themeMusicChannel: AppleTvThemeMusicChannel?
@@ -276,6 +277,22 @@ class MainFlutterWindow: NSWindow {
         return
       }
       result(FlutterStandardTypedData(bytes: png))
+    }
+
+    // Fork: how far above SDR white the screen under the window can go. 1.0
+    // means it shows no HDR, so the quality chips don't promise any.
+    let displayHdrChannel = FlutterMethodChannel(
+      name: "moonfin/display_hdr",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    self.displayHdrChannel = displayHdrChannel
+    displayHdrChannel.setMethodCallHandler { [weak self] (call, result) in
+      guard call.method == "headroom" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let screen = self?.screen ?? NSScreen.main
+      result(screen.map { Double($0.maximumPotentialExtendedDynamicRangeColorComponentValue) })
     }
 
     let downloadDirChannel = FlutterMethodChannel(
