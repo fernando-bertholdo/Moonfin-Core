@@ -70,7 +70,7 @@ const _kOkText = Color(0xFFB9F5D0);
 /// One color per step, the same everywhere the step shows.
 Color requestStageColor(RequestStage s) => switch (s) {
   RequestStage.queued => const Color(0xFF8FA6C8),
-  RequestStage.preparing => const Color(0xFF4F8CFF),
+  RequestStage.preparing || RequestStage.subtitle => const Color(0xFF4F8CFF),
   RequestStage.ready => const Color(0xFF34C759),
   RequestStage.comingSoon => const Color(0xFF9AA3B2),
   RequestStage.needsAttention => const Color(0xFFE5883A),
@@ -86,6 +86,7 @@ Color requestColor(RequestProgress r) =>
 String requestStageShort(RequestStage s) => switch (s) {
   RequestStage.queued => 'Na fila',
   RequestStage.preparing => 'Preparando',
+  RequestStage.subtitle => 'Buscando a legenda',
   RequestStage.ready => 'Pronto',
   RequestStage.comingSoon => 'Em breve',
   RequestStage.needsAttention => 'Precisa de atenção',
@@ -118,7 +119,9 @@ String requestLine(RequestProgress r, {DateTime? now}) {
       final pct = r.fraction == null
           ? ''
           : ' · ${(r.fraction! * 100).round()}%';
-      return '${r.step?.label ?? 'Preparando'}$pct';
+      return '${r.step?.label ?? (r.hasSubtitleStep ? 'Preparando o vídeo' : 'Preparando')}$pct';
+    case RequestStage.subtitle:
+      return requestStageShort(r.stage);
     case RequestStage.comingSoon:
     case RequestStage.needsAttention:
       return r.text.isEmpty ? requestStageShort(r.stage) : r.text;
@@ -315,7 +318,9 @@ void _alert(RequestProgressEvent e) {
     headline = '$title está pronto';
     body = r.hasPortugueseSubtitle
         ? 'Já dá para assistir, com legenda em português.'
-        : 'Já dá para assistir. A legenda em português chega em seguida.';
+        : r.isTv
+        ? 'Já dá para assistir.'
+        : 'Já dá para assistir, ainda sem legenda em português.';
   } else {
     headline = '$title: ${requestLine(r).toLowerCase()}';
     body = r.detail ?? '';
@@ -432,6 +437,7 @@ class _RequestMotionState extends State<RequestMotion> {
 
 /// Being worked on right now, by an amount nobody measures.
 bool _spins(RequestProgress r) =>
+    r.stage == RequestStage.subtitle ||
     r.stage == RequestStage.preparing && !r.isMeasured;
 
 /// A ring that fills as the request moves, around the poster. Ready, the ring
@@ -1210,15 +1216,22 @@ class _TimelineEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = request;
     final ready = r.stage == RequestStage.ready;
-    final current = RequestStage.steps.indexOf(r.stage);
+    final waitingSubtitle = r.stage == RequestStage.subtitle;
+    final steps = r.steps;
+    final current = steps.indexOf(r.stage);
     final color = requestColor(r);
-    const names = ['Na fila', 'Preparando', 'Pronto para assistir'];
+    final names = [
+      'Na fila',
+      r.hasSubtitleStep ? 'Vídeo' : 'Preparando',
+      if (r.hasSubtitleStep) 'Legenda',
+      r.hasSubtitleStep ? 'Pronto' : 'Pronto para assistir',
+    ];
     final headline = switch (r.stage) {
       RequestStage.queued =>
         r.requestedAt == null
             ? 'Na fila'
             : 'Na fila · pedido às ${_hhmm(r.requestedAt)}',
-      RequestStage.preparing => requestLine(r),
+      RequestStage.preparing || RequestStage.subtitle => requestLine(r),
       _ => r.text,
     };
     final offPath =
@@ -1292,7 +1305,7 @@ class _TimelineEntry extends StatelessWidget {
                   child: _StepCell(
                     name: names[i],
                     time: ready || i < current
-                        ? _hhmm(r.times[RequestStage.steps[i]])
+                        ? _hhmm(r.times[steps[i]])
                         : i == current
                         ? (r.since == null
                               ? 'agora'
@@ -1312,33 +1325,33 @@ class _TimelineEntry extends StatelessWidget {
             ],
           ),
         // Once ready, the line beside Assistir already says how the subtitle is.
-        if (r.detail != null && !ready) ...[
+        if (r.detail != null && !ready && !waitingSubtitle) ...[
           const SizedBox(height: 12),
           Text(
             r.detail!,
             style: const TextStyle(fontSize: 12, color: Colors.white60),
           ),
         ],
-        if (ready) ...[
+        if (ready || waitingSubtitle) ...[
           const SizedBox(height: 12),
           Row(
             children: [
               _Pill(
-                label: 'Assistir',
+                label: ready ? 'Assistir' : 'Assistir sem legenda',
                 icon: Icons.play_arrow_rounded,
-                solid: true,
+                solid: ready,
                 onTap: () {
                   Navigator.of(context).maybePop();
                   openRequest(r);
                 },
               ),
-              const SizedBox(width: 10),
-              Text(
-                r.hasPortugueseSubtitle
-                    ? 'Pronto às ${_hhmm(r.times[RequestStage.ready])}'
-                    : 'Legenda em português chegando',
-                style: const TextStyle(fontSize: 12, color: Colors.white60),
-              ),
+              if (ready) ...[
+                const SizedBox(width: 10),
+                Text(
+                  'Pronto às ${_hhmm(r.times[RequestStage.ready])}',
+                  style: const TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+              ],
             ],
           ),
         ],

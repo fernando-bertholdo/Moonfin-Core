@@ -7,6 +7,7 @@ String _count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
 String _shortStep(RequestStage s) => switch (s) {
   RequestStage.queued => 'na fila',
   RequestStage.preparing => 'preparando',
+  RequestStage.subtitle => 'buscando a legenda',
   RequestStage.ready => 'pronto',
   RequestStage.comingSoon => 'em breve',
   RequestStage.needsAttention => 'precisa de atenção',

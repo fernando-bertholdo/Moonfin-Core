@@ -14,12 +14,15 @@ import 'package:server_core/server_core.dart';
 /// The port the homelab companion API listens on, next to the media server's.
 const int homelabCompanionPort = 8097;
 
-/// Where a request stands. Three steps the viewer sees: in the queue,
-/// being prepared, ready. Older servers sent five finer steps; they map onto
+/// Where a request stands. The steps the viewer sees: in the queue, being
+/// prepared, waiting for the subtitle (films only), ready. Older servers sent five finer steps; they map onto
 /// these three (an item merely queued used to be reported as "busca").
 enum RequestStage {
   queued('fila'),
   preparing('preparo'),
+
+  /// Playable, but its Portuguese subtitle is still on the way.
+  subtitle('legenda'),
   ready('pronto'),
   comingSoon('em_breve'),
   needsAttention('atencao');
@@ -38,6 +41,7 @@ enum RequestStage {
 
   /// The steps the progress bar walks through, ready being the last.
   static const steps = [queued, preparing, ready];
+  static const stepsWithSubtitle = [queued, preparing, subtitle, ready];
 
   bool get isOpen => this != ready;
 }
@@ -46,7 +50,10 @@ enum RequestStage {
 enum RequestStep {
   searching('procurando'),
   downloading('baixando'),
-  arriving('biblioteca');
+  arriving('biblioteca'),
+
+  /// A stand-in arrived first; the chosen version is replacing it.
+  swapping('trocando');
 
   const RequestStep(this.wire);
   final String wire;
@@ -62,6 +69,7 @@ enum RequestStep {
     searching => 'Procurando uma versão',
     downloading => 'Baixando na nuvem',
     arriving => 'Adicionando à biblioteca',
+    swapping => 'Trocando pela versão escolhida',
   };
 }
 
@@ -84,6 +92,9 @@ class RequestProgress {
   /// The current step is taking longer than usual.
   final bool slow;
   final bool hasPortugueseSubtitle;
+
+  /// Whether the subtitle is a step of its own for this request.
+  final bool hasSubtitleStep;
   final Map<RequestStage, DateTime> times;
 
   /// When the request was made.
@@ -103,6 +114,7 @@ class RequestProgress {
     this.step,
     this.version,
     this.slow = false,
+    this.hasSubtitleStep = false,
     this.requestedAt,
   });
 
@@ -133,13 +145,25 @@ class RequestProgress {
     // "fase" is the new three-step field; "etapa" is kept for older apps.
     final etapa = json['fase'] ?? json['etapa'];
     final p = json['progresso'];
+    // Sent apart from "fase", which older apps would not understand.
+    final awaitingSubtitle = etapa == 'pronto' && json['legenda'] == 'buscando';
+    final completed = raw is Map ? raw['completo'] : null;
+    if (awaitingSubtitle || completed is String) {
+      final playable = times.remove(RequestStage.ready);
+      if (playable != null) times[RequestStage.subtitle] = playable;
+      final done = completed is String ? DateTime.tryParse(completed) : null;
+      if (done != null) times[RequestStage.ready] = done.toLocal();
+    }
     final v = json['versao'];
     return RequestProgress(
       id: id,
       isTv: json['tipo'] == 'show' || json['tipo'] == 'tv',
       tmdbId: tmdb,
       title: (json['titulo'] as String?) ?? '',
-      stage: RequestStage.fromWire(etapa),
+      stage: awaitingSubtitle
+          ? RequestStage.subtitle
+          : RequestStage.fromWire(etapa),
+      hasSubtitleStep: json['etapa_legenda'] == true,
       step:
           RequestStep.fromWire(json['passo']) ??
           (etapa == 'biblioteca' ? RequestStep.arriving : null),
@@ -154,6 +178,9 @@ class RequestProgress {
     );
   }
 
+  List<RequestStage> get steps =>
+      hasSubtitleStep ? RequestStage.stepsWithSubtitle : RequestStage.steps;
+
   /// Since when the request is in its current step.
   DateTime? get since => times[stage];
 
@@ -165,12 +192,9 @@ class RequestProgress {
   /// finished steps, plus a measured download. Never a guessed middle.
   double get overall {
     if (stage == RequestStage.ready) return 1;
-    final i = RequestStage.steps.indexOf(stage);
+    final i = steps.indexOf(stage);
     if (i < 0) return 0;
-    return ((i + (fraction ?? 0)) / (RequestStage.steps.length - 1)).clamp(
-      0.0,
-      1.0,
-    );
+    return ((i + (fraction ?? 0)) / (steps.length - 1)).clamp(0.0, 1.0);
   }
 
   String get displayTitle => title.isEmpty ? 'Pedido' : title;
@@ -501,6 +525,8 @@ class RequestProgressService extends ChangeNotifier {
       // The first answer only sets the baseline, so opening the app doesn't
       // replay a burst of old news.
       if (!_seeded) continue;
+      // Waiting for the subtitle is no news: the alert comes when all is ready.
+      if (r.stage == RequestStage.subtitle) continue;
       if (before == null) {
         _events.add(RequestProgressEvent(r));
       } else if (before.$1 != r.stage) {

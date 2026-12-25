@@ -222,10 +222,27 @@ def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
         except Exception:
             fase, passo, prog, det, lento, versao = ('pronto' if e == 'pronto' else e if e in ('em_breve', 'atencao') else 'fila'), None, None, None, False, None
             hor = {'pedido': quando['pedido'], 'fila': quando['busca'] or quando['pedido'], 'preparo': quando['preparo'], 'pronto': quando['pronto']}
+        if fase == 'pronto' and r.get('tipo') != 'show':
+            # entrou outra versao antes da escolhida: ainda em andamento ate a troca (ou ate o limite).
+            p0 = hor.get('pronto') or agora
+            if (agora - p0).total_seconds() < TROCA_MIN * 60 and _provisoria(str(r.get('tmdb') or ''), r.get('imdb')):
+                _visto('prov:%s' % rq, agora)
+                fase, passo, prog, det, lento = 'preparo', 'trocando', None, None, False
+                hor.pop('pronto', None)
+            elif 'prov:%s' % rq in _carrega_vistos():
+                hor['pronto'] = _visto('troca:%s' % rq, agora)
+                quando = dict(quando, pronto=hor['pronto'])
         if fase != 'pronto': _aberto[rq] = agora
         leg = bool((r.get('ptbr') or '').strip())
         if fase == 'pronto' and e != 'pronto':
             e, quando = 'pronto', dict(quando, pronto=hor.get('pronto'))
+        # filme pronto mas sem legenda: apps novos mostram a etapa "Legenda"; "fase" continua pronto para os antigos.
+        leg_estado = None
+        com_legenda = r.get('tipo') != 'show' and not (fase == 'pronto' and _audio_so_pt(r.get('imdb')))
+        if fase == 'pronto' and com_legenda:
+            leg_estado, completo = _legenda(r, hor.get('pronto'), agora)
+            leg = leg_estado == 'pronta'
+            if completo: hor['completo'] = completo
         # etapa antiga (apps ainda nao atualizados), agora sem dizer "busca" para o que so esta na fila.
         if fase == 'fila': e = 'pedido'
         elif fase == 'preparo': e = {'procurando': 'busca', 'biblioteca': 'biblioteca'}.get(passo, 'preparo')
@@ -233,6 +250,7 @@ def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
         if fase == 'fila': tit, sub = 'Na fila', det
         elif fase == 'preparo': tit, sub = PASSO.get(passo, 'Preparando'), det
         elif fase == 'pronto': tit, sub = TEXTO['pronto'][0], ('Legenda em português pronta' if leg else 'Legenda em português chegando')
+        if leg_estado == 'nao_veio': tit, sub = 'Pronto, sem legenda em português', None
         else: tit, sub = TEXTO[fase][0], det or TEXTO[fase][1]
         idx = ETAPAS.index(e) if e in ETAPAS else None
         hor_iso = {k: _iso(v) for k, v in hor.items() if v}
@@ -241,7 +259,7 @@ def pedidos(agora=None, usuario=None, todos=False, com_lista=None):
             'titulo': r.get('titulo'), 'etapa': e, 'indice': idx, 'total': len(ETAPAS) - 1,
             'fase': fase, 'passo': passo, 'versao': versao, 'lento': lento,
             'texto': tit, 'detalhe': sub, 'progresso': prog,
-            'legenda_ptbr': leg,
+            'legenda_ptbr': leg, 'legenda': leg_estado, 'etapa_legenda': com_legenda,
             # horarios antigos (pedido, preparo, pronto) mais "fila"; "busca" saiu: dizia busca para a fila.
             'horarios': hor_iso,
         })
@@ -274,8 +292,12 @@ FALHA = ('rd-filtro-nome', 'rd-bloqueado', 'giveup')
 # alem disto, a etapa fica amarela ("mais longa que o normal")
 LENTO_MIN = {'fila': 15, 'preparo': 30, 'biblioteca': 10}
 FASES = ['fila', 'preparo', 'pronto']
+# sem legenda em portugues depois disto, o filme conta como pronto mesmo assim
+LEGENDA_MIN = 30
+# versao provisoria: depois disto deixa de esperar pela troca
+TROCA_MIN = 60
 PASSO = {'procurando': 'Procurando uma versão', 'baixando': 'Baixando na nuvem',
-         'biblioteca': 'Adicionando à biblioteca'}
+         'biblioteca': 'Adicionando à biblioteca', 'trocando': 'Trocando pela versão escolhida'}
 _riven = {'t': 0, 'chave': None, 'rows': {}}
 _vistos = None
 
@@ -370,6 +392,61 @@ def _link_filme(imdb):
     except OSError:
         return None
     return None
+
+def _srt_ptbr(imdb):
+    """Hora da legenda em portugues na pasta do filme, ou None (o registro so ve de 5 em 5 min)."""
+    link = _link_filme(imdb)
+    if not link: return None
+    try:
+        t = [e.stat(follow_symlinks=False).st_mtime for e in os.scandir(os.path.dirname(link))
+             if re.search(r'\.(por|pob|pt|pt-br|pt_br)(\.[a-z]+)*\.(srt|ass)$', e.name.lower())]
+    except OSError:
+        return None
+    return datetime.datetime.fromtimestamp(min(t)) if t else None
+
+def _audio_so_pt(imdb):
+    """Todo o audio do filme e em portugues: nao ha legenda a esperar. Na duvida, False."""
+    link = _link_filme(imdb)
+    if not link: return False
+    path = '/mnt/library/movies/' + os.path.relpath(link, LIB_MOVIES)
+    try:
+        c = sqlite3.connect('file:%s?mode=ro' % JF_DB, uri=True, timeout=5)
+        langs = [x[0] for x in c.execute('select s.Language from MediaStreamInfos s join BaseItems b on b.Id = s.ItemId '
+                                         'where b.Path=? and s.StreamType=0', (path,))]
+        c.close()
+        return bool(langs) and all((x or '').lower() in ('por', 'pt', 'pt-br', 'pob') for x in langs)
+    except Exception:
+        return False
+
+def _provisoria(tmdb, imdb):
+    """True enquanto o arquivo entregue nao e o escolhido no pedido e a troca ainda pode acontecer.
+    Regra: alvo do link do filme x arquivo da reserva; com "aplicada" a tentativa ja terminou."""
+    if not re.fullmatch(r'\d+', tmdb or ''): return False
+    link = _link_filme(imdb)
+    if not link: return False
+    try:
+        with open(os.path.join(VERSOES, 'reservas', '%s.json' % tmdb), encoding='utf-8') as f: res = json.load(f)
+        if res.get('aplicada'): return False
+        fixar = res.get('fixar') if isinstance(res.get('fixar'), dict) and res['fixar'].get('hash') else None
+        if fixar:
+            with open(os.path.join(VERSOES, 'cache', '%s.json' % tmdb), encoding='utf-8') as f: cache = json.load(f)
+            arq = next((c.get('file') for c in cache.get('cands', []) if c.get('hash') == fixar['hash']), None)
+        else:
+            arq = ((res.get('perfis') or {}).get('geral') or {}).get('arquivo')
+        if not arq: return False
+        return os.path.basename(os.readlink(link)) != os.path.basename(arq)
+    except Exception:
+        return False
+
+def _legenda(r, pronto, agora):
+    """(estado, hora em que tudo ficou completo). Estado: pronta, buscando ou nao_veio (passou do limite)."""
+    pronto = pronto or agora
+    v = (r.get('ptbr') or '').strip()
+    if v: return 'pronta', max(pronto, _t(v) or pronto)
+    srt = _srt_ptbr(r.get('imdb'))
+    if srt: return 'pronta', max(pronto, srt)
+    limite = pronto + datetime.timedelta(minutes=LEGENDA_MIN)
+    return ('nao_veio', limite) if agora >= limite else ('buscando', None)
 
 def _no_jellyfin(link):
     if not link: return False
