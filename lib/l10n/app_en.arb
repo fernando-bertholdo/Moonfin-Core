@@ -18750,6 +18750,8 @@
   "@homePeekFullPage": {"description": "Drawer button that opens the item's full details page"},
   "qualityAvailableIn": "Available in",
   "@qualityAvailableIn": {"description": "Before dashed quality chips (4K, Dolby Vision, Atmos) for a title not in the library yet: the best version it could be requested in"},
+  "qualitySearchingVersions": "Looking for versions",
+  "@qualitySearchingVersions": {"description": "Shown in place of the quality chips while the versions of a title not in the library are being looked up"},
   "qualityOtherVersions": "+{count, plural, =1{1 version} other{{count} versions}}",
   "@qualityOtherVersions": {"description": "After the quality chips: how many other versions of the title the library keeps", "placeholders": {"count": {"type": "int"}}},
   "qualityAboutThisVersion": "About this version",

@@ -238,6 +238,7 @@ class _HomePeekDrawerState extends State<HomePeekDrawer> {
                             scale: s,
                             singleLine: true,
                             availableLabel: l10n.qualityAvailableIn,
+                            searchingLabel: l10n.qualitySearchingVersions,
                             otherVersionsLabel: l10n.qualityOtherVersions,
                             padding: EdgeInsets.only(left: 12 * s),
                           ),

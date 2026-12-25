@@ -162,23 +162,6 @@ class QualityLookups {
   QualityLookups._();
 
   static final _played = <String, Future<PlayedQuality>>{};
-  static final _available = <String, Future<List<QualityChip>>>{};
-
-  /// Only the newest lookup of a title outside the library keeps asking the
-  /// server; moving to another title, or away, stops the older one.
-  static int _generation = 0;
-  static String? _currentKey;
-
-  /// Stops the running lookup when it is still for [key].
-  static void stopAvailable(String key) {
-    if (_currentKey != key) return;
-    _generation++;
-    _currentKey = null;
-  }
-
-  static String availableKey({required int tmdbId, required bool isTv}) =>
-      '${isTv ? 'tv' : 'movie'}:$tmdbId';
-
   static Future<PlayedQuality> played(AggregatedItem item) {
     if (item.mediaSources.isNotEmpty &&
         item.mediaSources.first['MediaStreams'] is List) {
@@ -206,72 +189,34 @@ class QualityLookups {
     });
   }
 
-  /// The best version a movie outside the library could arrive in, for this
-  /// kind of device. One call per title per session; the server keeps its own
-  /// answer for some hours.
-  static Future<List<QualityChip>> available({
-    required int tmdbId,
-    required bool isTv,
-  }) {
-    final key = availableKey(tmdbId: tmdbId, isTv: isTv);
-    final cached = _available[key];
-    if (cached != null) return cached;
-    final generation = ++_generation;
-    _currentKey = key;
-    final future = _lookUp(key, tmdbId, isTv, generation);
-    _available[key] = future;
-    return future;
+  /// The chips of the best version a title outside the library could
+  /// arrive in, for this kind of device, out of the versions API's answer.
+  static List<QualityChip> availableChips(DeviceOptions options) {
+    final own =
+        options.profiles.where((p) => p.id == ownDeviceProfile).firstOrNull ??
+        options.profiles.where((p) => p.isDefault).firstOrNull;
+    final summary =
+        own?.option?.summary ??
+        options.versions.where((v) => !v.notRecommended).firstOrNull?.summary;
+    return summary == null ? const [] : qualityChipsFromSummary(summary);
   }
 
-  static Future<List<QualityChip>> _lookUp(
-    String key,
-    int tmdbId,
-    bool isTv,
-    int generation,
-  ) async {
-    {
-      HomelabVersionsClient? client;
-      // Only a real answer is kept for the session; anything else is asked
-      // again the next time the title is opened.
-      List<QualityChip> giveUp() {
-        _available.remove(key);
-        if (_currentKey == key) _currentKey = null;
-        return const [];
-      }
-
-      try {
-        final repo = await GetIt.instance.getAsync<SeerrRepository>();
-        client = repo.homelabVersionsClient();
-        if (client == null) return giveUp();
-        await for (final options in client.watch(
-          tmdbId: tmdbId,
-          isTv: isTv,
-          timeout: const Duration(seconds: 30),
-        )) {
-          if (generation != _generation) return giveUp();
-          if (options.state == DeviceOptionsState.searching) continue;
-          if (options.state == DeviceOptionsState.failed) return giveUp();
-          final own =
-              options.profiles
-                  .where((p) => p.id == ownDeviceProfile)
-                  .firstOrNull ??
-              options.profiles.where((p) => p.isDefault).firstOrNull;
-          final summary =
-              own?.option?.summary ??
-              options.versions
-                  .where((v) => !v.notRecommended)
-                  .firstOrNull
-                  ?.summary;
-          if (_currentKey == key) _currentKey = null;
-          return summary == null ? const [] : qualityChipsFromSummary(summary);
-        }
-        return giveUp();
-      } catch (e) {
-        debugPrint('[Moonfin] available quality lookup failed: $e');
-        return giveUp();
-      } finally {
-        client?.close();
-      }
+  /// Joins the shared lookup for a title outside the library. The request
+  /// sheet joins the same lookup, so asking for the title never starts over.
+  /// The caller closes the client once it stops listening.
+  static Future<(HomelabVersionsClient, Stream<DeviceOptions>)?>
+  watchAvailable({required int tmdbId, required bool isTv}) async {
+    try {
+      final repo = await GetIt.instance.getAsync<SeerrRepository>();
+      final client = repo.homelabVersionsClient();
+      if (client == null) return null;
+      return (
+        client,
+        SharedVersionsLookup.watch(client, tmdbId: tmdbId, isTv: isTv),
+      );
+    } catch (e) {
+      debugPrint('[Moonfin] versions lookup unavailable: $e');
+      return null;
     }
   }
 }
@@ -440,7 +385,12 @@ class QualityChipsFor extends StatefulWidget {
     this.delay = const Duration(milliseconds: 600),
     this.padding = EdgeInsets.zero,
     this.singleLine = false,
+    this.searchingLabel,
   });
+
+  /// Shown while a title outside the library is being looked up, such as
+  /// "Procurando versões". Nothing shows meanwhile when null.
+  final String? searchingLabel;
 
   final bool singleLine;
 
@@ -467,9 +417,12 @@ class QualityChipsFor extends StatefulWidget {
 class _QualityChipsForState extends State<QualityChipsFor> {
   List<QualityChip> _chips = const [];
   bool _dashed = false;
+  bool _searching = false;
   int _others = 0;
   Timer? _timer;
-  String? _lookupKey;
+  StreamSubscription<DeviceOptions>? _sub;
+  HomelabVersionsClient? _client;
+  int _run = 0;
 
   @override
   void initState() {
@@ -486,16 +439,21 @@ class _QualityChipsForState extends State<QualityChipsFor> {
       setState(() {
         _chips = const [];
         _others = 0;
+        _searching = false;
       });
       _start();
     }
   }
 
+  /// Leaving the title lets the shared lookup stop, unless the request sheet
+  /// still watches it.
   void _stopLookup() {
+    _run++;
     _timer?.cancel();
-    final key = _lookupKey;
-    if (key != null) QualityLookups.stopAvailable(key);
-    _lookupKey = null;
+    _sub?.cancel();
+    _sub = null;
+    _client?.close();
+    _client = null;
   }
 
   @override
@@ -504,21 +462,50 @@ class _QualityChipsForState extends State<QualityChipsFor> {
     super.dispose();
   }
 
+  /// A title outside the library, by TMDB id, when its versions can be
+  /// looked up: movies only (a series' version is picked as it plays), and
+  /// only before anyone has asked for it.
+  int? _lookupTmdb(AggregatedItem item) {
+    if (item.serverId != 'seerr') return null;
+    final mediaType =
+        item.rawData['SeerrMediaType'] ??
+        (item.type == 'Movie' ? 'movie' : null);
+    final status = item.rawData['SeerrStatus'];
+    if (mediaType != 'movie') return null;
+    if (status is int && status > 1) return null;
+    return int.tryParse(item.tmdbId ?? '') ?? int.tryParse(item.id);
+  }
+
   void _start() {
     final item = widget.item;
     if (item.serverId == 'seerr') {
-      final tmdb = int.tryParse(item.id);
-      final mediaType = item.rawData['SeerrMediaType'];
-      final status = item.rawData['SeerrStatus'];
-      // Movies only: a series' version is picked per episode as it plays.
-      if (tmdb == null || mediaType != 'movie' || status == 5) return;
+      final tmdb = _lookupTmdb(item);
+      if (tmdb == null) return;
+      final run = _run;
       _timer = Timer(widget.delay, () async {
-        _lookupKey = QualityLookups.availableKey(tmdbId: tmdb, isTv: false);
-        final chips = await QualityLookups.available(tmdbId: tmdb, isTv: false);
-        if (!mounted || widget.item.id != item.id) return;
-        setState(() {
-          _chips = chips;
-          _dashed = true;
+        if (mounted) setState(() => _searching = true);
+        final joined = await QualityLookups.watchAvailable(
+          tmdbId: tmdb,
+          isTv: false,
+        );
+        if (joined == null) {
+          if (mounted && run == _run) setState(() => _searching = false);
+          return;
+        }
+        if (!mounted || run != _run) {
+          joined.$1.close();
+          return;
+        }
+        _client = joined.$1;
+        _sub = joined.$2.listen((options) {
+          if (!mounted || run != _run) return;
+          setState(() {
+            _searching = options.state == DeviceOptionsState.searching;
+            _chips = options.state == DeviceOptionsState.ready
+                ? QualityLookups.availableChips(options)
+                : const [];
+            _dashed = true;
+          });
         });
       });
       return;
@@ -537,24 +524,116 @@ class _QualityChipsForState extends State<QualityChipsFor> {
 
   @override
   Widget build(BuildContext context) {
+    final Widget child;
+    if (_searching && widget.searchingLabel != null) {
+      child = Padding(
+        key: const ValueKey('searching'),
+        padding: widget.padding,
+        child: SearchingVersionsPill(
+          label: widget.searchingLabel!,
+          scale: widget.scale,
+        ),
+      );
+    } else if (_chips.isEmpty) {
+      child = const SizedBox.shrink();
+    } else {
+      child = Padding(
+        key: ValueKey('${_chips.length}$_dashed'),
+        padding: widget.padding,
+        child: QualityChipRow(
+          chips: _chips,
+          dashed: _dashed,
+          scale: widget.scale,
+          singleLine: widget.singleLine,
+          leading: _dashed ? widget.availableLabel : null,
+          trailing: !_dashed && _others > 0
+              ? widget.otherVersionsLabel?.call(_others)
+              : null,
+        ),
+      );
+    }
     return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      child: _chips.isEmpty
-          ? const SizedBox.shrink()
-          : Padding(
-              key: ValueKey('${_chips.length}$_dashed'),
-              padding: widget.padding,
-              child: QualityChipRow(
-                chips: _chips,
-                dashed: _dashed,
-                scale: widget.scale,
-                singleLine: widget.singleLine,
-                leading: _dashed ? widget.availableLabel : null,
-                trailing: !_dashed && _others > 0
-                    ? widget.otherVersionsLabel?.call(_others)
-                    : null,
+      duration: const Duration(milliseconds: 220),
+      child: child,
+    );
+  }
+}
+
+/// A quiet "looking for versions" mark: the label and three dots that fade
+/// in turn, in the chips' own size, so the chips take its place when they
+/// arrive.
+class SearchingVersionsPill extends StatefulWidget {
+  const SearchingVersionsPill({
+    super.key,
+    required this.label,
+    this.scale = 1.0,
+  });
+
+  final String label;
+  final double scale;
+
+  @override
+  State<SearchingVersionsPill> createState() => _SearchingVersionsPillState();
+}
+
+class _SearchingVersionsPillState extends State<SearchingVersionsPill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.scale;
+    return CustomPaint(
+      painter: _DashedBorder(
+        color: Colors.white.withValues(alpha: 0.32),
+        radius: 4 * s,
+        width: 1.1 * s,
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 8 * s, vertical: 3 * s),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.label,
+              style: TextStyle(
+                color: Colors.white60,
+                fontSize: 11.5 * s,
+                fontWeight: FontWeight.w600,
+                height: 1.1,
               ),
             ),
+            SizedBox(width: 5 * s),
+            for (var i = 0; i < 3; i++)
+              AnimatedBuilder(
+                animation: _pulse,
+                builder: (context, _) {
+                  // Each dot peaks a third of a beat after the one before.
+                  final phase = (_pulse.value - i / 3) % 1.0;
+                  final t = phase < 0.5 ? phase * 2 : (1 - phase) * 2;
+                  return Container(
+                    width: 3.5 * s,
+                    height: 3.5 * s,
+                    margin: EdgeInsets.only(left: i == 0 ? 0 : 3 * s),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.25 + 0.6 * t),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

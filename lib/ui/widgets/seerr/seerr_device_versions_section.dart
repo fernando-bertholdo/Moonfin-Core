@@ -79,22 +79,24 @@ class SeerrDeviceVersionsController extends ChangeNotifier {
   void start() {
     final client = _client;
     if (client == null || _sub != null) return;
-    _sub = client.watch(tmdbId: tmdbId, isTv: isTv).listen((options) {
-      final first =
-          _options?.state != DeviceOptionsState.ready &&
-          options.state == DeviceOptionsState.ready;
-      _options = options;
-      if (first) {
-        _selected
-          ..clear()
-          ..addAll(
-            options.profiles
-                .where((p) => p.isDefault && p.option != null)
-                .map((p) => p.id),
-          );
-      }
-      notifyListeners();
-    });
+    // The title page may have started this lookup already; it carries on.
+    _sub = SharedVersionsLookup.watch(client, tmdbId: tmdbId, isTv: isTv)
+        .listen((options) {
+          final first =
+              _options?.state != DeviceOptionsState.ready &&
+              options.state == DeviceOptionsState.ready;
+          _options = options;
+          if (first) {
+            _selected
+              ..clear()
+              ..addAll(
+                options.profiles
+                    .where((p) => p.isDefault && p.option != null)
+                    .map((p) => p.id),
+              );
+          }
+          notifyListeners();
+        });
   }
 
   void toggle(String profileId) {

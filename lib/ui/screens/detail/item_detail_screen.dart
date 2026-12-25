@@ -4278,6 +4278,18 @@ class _HeaderSection extends StatelessWidget {
           upcomingEpisode: viewModel.upcomingEpisode,
           seerrStatus: seerrStatus,
         ),
+        // Fork: a title outside the library starts looking up its versions as
+        // the page opens; the request sheet carries on with the same lookup.
+        if (viewModel.isSeerrOnly)
+          QualityChipsFor(
+            item: item,
+            delay: Duration.zero,
+            availableLabel: AppLocalizations.of(context).qualityAvailableIn,
+            searchingLabel: AppLocalizations.of(
+              context,
+            ).qualitySearchingVersions,
+            padding: const EdgeInsets.only(top: 8),
+          ),
         IncompleteRecordingDetailLine(
           itemId: item.id,
           textAlign: isMobile ? TextAlign.center : null,

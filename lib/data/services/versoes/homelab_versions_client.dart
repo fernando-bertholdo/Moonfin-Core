@@ -264,5 +264,111 @@ class HomelabVersionsClient {
     }
   }
 
+  /// A client of its own for the same server, for a lookup that may outlive
+  /// whoever asked first.
+  HomelabVersionsClient copy() {
+    final dio = Dio(_dio.options.copyWith());
+    final adapter = adapterForCopies?.call();
+    if (adapter != null) dio.httpClientAdapter = adapter;
+    return HomelabVersionsClient._(_base, _headers, dio);
+  }
+
+  /// Tests hand the copies a fake transport.
+  @visibleForTesting
+  static HttpClientAdapter Function()? adapterForCopies;
+
+  String get _serverKey => _base.toString();
+
   void close() => _dio.close();
+}
+
+/// One lookup per title, shared by everyone who asks while it runs: the title
+/// page starts it, and the request sheet opened later picks up where it is
+/// instead of starting again. It stops when nobody is watching anymore; a
+/// finished answer is kept for the session.
+class SharedVersionsLookup {
+  SharedVersionsLookup._();
+
+  static final _entries = <String, _LookupEntry>{};
+
+  static Stream<DeviceOptions> watch(
+    HomelabVersionsClient client, {
+    required int tmdbId,
+    required bool isTv,
+  }) {
+    final key = '${client._serverKey}|${isTv ? 'tv' : 'movie'}:$tmdbId';
+    late final StreamController<DeviceOptions> controller;
+    void forward() {
+      final latest = _entries[key]?.latest.value;
+      if (latest != null && !controller.isClosed) controller.add(latest);
+    }
+
+    controller = StreamController<DeviceOptions>(
+      onListen: () {
+        final entry = _entries.putIfAbsent(
+          key,
+          () => _LookupEntry(client.copy(), tmdbId, isTv, (e) {
+            if (identical(_entries[key], e)) _entries.remove(key);
+          }),
+        );
+        entry.watchers++;
+        entry.latest.addListener(forward);
+        forward();
+        entry.start();
+      },
+      onCancel: () {
+        final entry = _entries[key];
+        if (entry == null) return;
+        entry.latest.removeListener(forward);
+        entry.watchers--;
+        if (entry.watchers <= 0) entry.stopIfUnfinished();
+      },
+    );
+    return controller.stream;
+  }
+}
+
+class _LookupEntry {
+  _LookupEntry(this.client, this.tmdbId, this.isTv, this.forget);
+
+  final HomelabVersionsClient client;
+  final int tmdbId;
+  final bool isTv;
+  final void Function(_LookupEntry) forget;
+  final latest = ValueNotifier<DeviceOptions?>(null);
+  int watchers = 0;
+  bool _running = false;
+  bool _stopped = false;
+
+  bool get _finished => latest.value?.state == DeviceOptionsState.ready;
+
+  void start() {
+    if (_running || _finished) return;
+    _running = true;
+    unawaited(_run());
+  }
+
+  void stopIfUnfinished() {
+    if (_finished) return;
+    _stopped = true;
+    forget(this);
+  }
+
+  Future<void> _run() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 60));
+    while (!_stopped) {
+      final options = await client.fetchOnce(tmdbId: tmdbId, isTv: isTv);
+      if (_stopped) break;
+      final timedOut = DateTime.now().isAfter(deadline);
+      latest.value = options.state == DeviceOptionsState.searching && timedOut
+          ? DeviceOptions.failed
+          : options;
+      if (latest.value!.state != DeviceOptionsState.searching) break;
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    _running = false;
+    client.close();
+    // Only a real answer is kept; a failure is asked again next time.
+    if (!_finished) forget(this);
+  }
 }

@@ -124,6 +124,30 @@ void main() {
     }
   });
 
+  testWidgets('looking for versions mark', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 40));
+    await tester.pumpWidget(
+      _app(
+        const Padding(
+          padding: EdgeInsets.all(10),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SearchingVersionsPill(label: 'Procurando versões'),
+          ),
+        ),
+        const Size(420, 40),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    if (Platform.environment['SELOS_SHOTS'] != null) {
+      await expectLater(
+        find.byType(SearchingVersionsPill),
+        matchesGoldenFile('shots/procurando.png'),
+      );
+    }
+  });
+
   testWidgets('about this version block', (tester) async {
     await tester.binding.setSurfaceSize(const Size(620, 200));
     await tester.pumpWidget(
