@@ -192,6 +192,10 @@ class RequestProgressEvent {
       request.stage == RequestStage.ready && previous != RequestStage.ready;
 }
 
+/// Goes up each time this app sends a request, so the progress service asks for
+/// it right away instead of waiting for its idle turn, up to two minutes later.
+final requestsSent = ValueNotifier<int>(0);
+
 /// Polls the homelab while the app runs. Quick while something is on its way,
 /// slow when nothing is, and silent on servers without the companion API.
 class RequestProgressService extends ChangeNotifier {
@@ -205,10 +209,36 @@ class RequestProgressService extends ChangeNotifier {
               validateStatus: (_) => true,
             ),
           ),
-      _client = client ?? (() => GetIt.instance<MediaServerClient>());
+      _client = client ?? (() => GetIt.instance<MediaServerClient>()) {
+    requestsSent.addListener(_onSent);
+  }
 
   static const activeInterval = Duration(seconds: 20);
   static const idleInterval = Duration(minutes: 2);
+
+  /// Just after a request was sent, while it isn't listed yet.
+  static const sentInterval = Duration(seconds: 3);
+  static const sentFor = Duration(seconds: 45);
+
+  DateTime? _sentAt;
+  Set<String> _knownWhenSent = const {};
+
+  void _onSent() {
+    _sentAt = DateTime.now();
+    _knownWhenSent = {for (final r in _requests) r.id};
+    unawaited(refresh());
+  }
+
+  bool get _awaitingSent {
+    final at = _sentAt;
+    if (at == null) return false;
+    if (DateTime.now().difference(at) > sentFor ||
+        _requests.any((r) => !_knownWhenSent.contains(r.id))) {
+      _sentAt = null;
+      return false;
+    }
+    return true;
+  }
 
   final Dio _dio;
   final MediaServerClient Function() _client;
@@ -384,7 +414,14 @@ class RequestProgressService extends ChangeNotifier {
   void _schedule() {
     _timer?.cancel();
     if (_unsupported) return;
-    _timer = Timer(open.isEmpty ? idleInterval : activeInterval, refresh);
+    _timer = Timer(
+      _awaitingSent
+          ? sentInterval
+          : open.isEmpty
+          ? idleInterval
+          : activeInterval,
+      refresh,
+    );
   }
 
   Uri? _base() {
@@ -487,6 +524,7 @@ class RequestProgressService extends ChangeNotifier {
 
   @override
   void dispose() {
+    requestsSent.removeListener(_onSent);
     _timer?.cancel();
     _events.close();
     super.dispose();

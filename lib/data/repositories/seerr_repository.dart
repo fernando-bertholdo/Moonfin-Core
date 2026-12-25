@@ -8,6 +8,7 @@ import '../../auth/repositories/session_repository.dart';
 import '../../auth/repositories/user_repository.dart';
 import '../../auth/services/silo_token_storage.dart';
 import '../services/moonbase_endpoint.dart';
+import '../services/pedidos/request_progress.dart';
 import '../services/seerr/arr_queue.dart';
 import '../services/seerr/seerr_api_models.dart';
 import '../services/seerr/seerr_discover_sliders.dart';
@@ -793,21 +794,22 @@ class SeerrRepository {
     String? rootFolder,
     int? serverId,
     int? tvdbId,
-  }) => _withClient(
-    (c) async => SeerrRequest.fromJson(
-      await c.createRequest(
-        mediaId: mediaId,
-        mediaType: mediaType,
-        seasons: seasons,
-        allSeasons: allSeasons,
-        is4k: is4k,
-        profileId: profileId,
-        rootFolder: rootFolder,
-        serverId: serverId,
-        tvdbId: tvdbId,
-      ),
-    ),
-  );
+  }) => _withClient((c) async {
+    final sent = await c.createRequest(
+      mediaId: mediaId,
+      mediaType: mediaType,
+      seasons: seasons,
+      allSeasons: allSeasons,
+      is4k: is4k,
+      profileId: profileId,
+      rootFolder: rootFolder,
+      serverId: serverId,
+      tvdbId: tvdbId,
+    );
+    // Fork: the requests capsule asks for it at once.
+    requestsSent.value++;
+    return SeerrRequest.fromJson(sent);
+  });
 
   Future<void> deleteRequest(int requestId) =>
       _withClient((c) => c.deleteRequest(requestId));
