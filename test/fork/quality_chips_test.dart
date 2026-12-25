@@ -81,4 +81,30 @@ void main() {
     expect(f.sound, 'Inglês · Dolby TrueHD · 5.1.2');
     expect(f.subtitles, 'Português, Inglês, Búlgaro, Chinês, +2');
   });
+
+  group('ScreenPicture', () {
+    const film = [
+      QualityChip('4K', QualityChipKind.resolution),
+      QualityChip('HDR10+', QualityChipKind.picture),
+      QualityChip('Atmos', QualityChipKind.sound),
+    ];
+    const dv = [QualityChip('Dolby Vision', QualityChipKind.picture)];
+    tearDown(() => ScreenPicture.hdrForTests = null);
+
+    test('a screen without HDR gets no HDR chip', () {
+      ScreenPicture.hdrForTests = false;
+      expect(ScreenPicture.adjust(film).map((c) => c.label), ['4K', 'Atmos']);
+      expect(ScreenPicture.adjust(dv), isEmpty);
+    });
+
+    test('an HDR screen keeps Dolby Vision and is promised HDR10', () {
+      ScreenPicture.hdrForTests = true;
+      expect(ScreenPicture.adjust(film).map((c) => c.label), ['4K', 'HDR10', 'Atmos']);
+      expect(ScreenPicture.adjust(dv).single.label, 'Dolby Vision');
+    });
+
+    test('unknown screen leaves the chips alone', () {
+      expect(ScreenPicture.adjust(film), film);
+    });
+  });
 }

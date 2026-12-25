@@ -3,7 +3,9 @@
 // the library could be requested in.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
 
 import '../../../data/models/aggregated_item.dart';
@@ -11,6 +13,7 @@ import '../../../data/repositories/seerr_repository.dart';
 import '../../../data/services/media_server_client_factory.dart';
 import '../../../data/services/versoes/homelab_versions_client.dart';
 import '../../../data/utils/video_range_label.dart';
+import '../../../util/platform_detection.dart';
 
 enum QualityChipKind { resolution, picture, sound }
 
@@ -160,6 +163,58 @@ List<QualityChip> qualityChipsFromSummary(String summary) {
     if (pic != null) QualityChip(pic, QualityChipKind.picture),
     if (sound != null) QualityChip(sound, QualityChipKind.sound),
   ];
+}
+
+/// What the Mac's screen can show of a picture, so a chip never promises
+/// more than it shows. A screen without HDR shows an HDR film as SDR, and
+/// HDR10+ is only promised as HDR10 since its dynamic metadata isn't
+/// confirmed to reach the screen. Anywhere else the chips are left as they
+/// are.
+class ScreenPicture {
+  ScreenPicture._();
+
+  static const _channel = MethodChannel('moonfin/display_hdr');
+  static bool? _hdr;
+  static DateTime? _readAt;
+
+  @visibleForTesting
+  static set hdrForTests(bool? value) {
+    _hdr = value;
+    _readAt = value == null ? null : DateTime.now();
+  }
+
+  /// Reads the screen the window is on, at most every 30 seconds, since the
+  /// window can move to another display.
+  static Future<void> refresh() async {
+    if (kIsWeb || !PlatformDetection.isMacOS) return;
+    final last = _readAt;
+    if (last != null && DateTime.now().difference(last).inSeconds < 30) {
+      return;
+    }
+    try {
+      final headroom = await _channel.invokeMethod<double>('headroom');
+      if (headroom != null) _hdr = headroom > 1.0;
+    } catch (_) {}
+    _readAt = DateTime.now();
+  }
+
+  static const _hdrLabels = {'Dolby Vision', 'HDR10+', 'HDR10', 'HDR', 'HLG'};
+
+  static List<QualityChip> adjust(List<QualityChip> chips) {
+    final hdr = _hdr;
+    if (hdr == null) return chips;
+    return [
+      for (final chip in chips)
+        if (chip.kind != QualityChipKind.picture)
+          chip
+        else if (!hdr && _hdrLabels.contains(chip.label))
+          ...const <QualityChip>[]
+        else if (chip.label == 'HDR10+')
+          QualityChip('HDR10', QualityChipKind.picture)
+        else
+          chip,
+    ];
+  }
 }
 
 /// What the app keeps about titles it has already looked up, so moving back
@@ -503,12 +558,17 @@ class _QualityChipsForState extends State<QualityChipsFor> {
           return;
         }
         _client = joined.$1;
+        await ScreenPicture.refresh();
+        if (!mounted || run != _run) {
+          joined.$1.close();
+          return;
+        }
         _sub = joined.$2.listen((options) {
           if (!mounted || run != _run) return;
           setState(() {
             _searching = options.state == DeviceOptionsState.searching;
             _chips = options.state == DeviceOptionsState.ready
-                ? QualityLookups.availableChips(options)
+                ? ScreenPicture.adjust(QualityLookups.availableChips(options))
                 : const [];
             _dashed = true;
           });
@@ -518,10 +578,10 @@ class _QualityChipsForState extends State<QualityChipsFor> {
     }
     const playable = {'Movie', 'Episode', 'Video', 'MusicVideo'};
     if (!playable.contains(item.type)) return;
-    QualityLookups.played(item).then((q) {
+    ScreenPicture.refresh().then((_) => QualityLookups.played(item)).then((q) {
       if (!mounted || widget.item.id != item.id) return;
       setState(() {
-        _chips = q.chips;
+        _chips = ScreenPicture.adjust(q.chips);
         _others = q.otherVersions;
         _dashed = false;
       });
@@ -891,7 +951,7 @@ class AboutThisVersion extends StatelessWidget {
       pt: Localizations.localeOf(context).languageCode == 'pt',
     );
     if (facts.isEmpty) return const SizedBox.shrink();
-    final chips = qualityChipsForSource(source);
+    final chips = ScreenPicture.adjust(qualityChipsForSource(source));
     const labelStyle = TextStyle(
       color: Colors.white54,
       fontSize: 12.5,
