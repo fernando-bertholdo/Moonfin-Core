@@ -31,7 +31,10 @@ String _shortStep(RequestStage s) => switch (s) {
     );
   }
   final lead = open.first;
-  final leadLine = '${titleOf(lead)} ${_shortStep(lead.stage)}';
+  // Its ring comes first, and the step would not fit after a long title.
+  final leadLine = lead.stage == RequestStage.subtitle
+      ? 'Buscando a legenda'
+      : '${titleOf(lead)} ${_shortStep(lead.stage)}';
   return (
     title: [
       '${open.length} a caminho',

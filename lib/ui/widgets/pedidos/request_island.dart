@@ -40,6 +40,13 @@ final requestIslandLink = LayerLink();
 /// The list is open: its own rows already tell the news.
 bool _timelineOpen = false;
 
+/// How narrow the list can get before its steps are squeezed.
+const _kListWidth = 400.0;
+
+/// What the requests pill grows by while the list is open, when a short title
+/// leaves it narrower than the list, so both edges still line up.
+final _slotExtra = ValueNotifier<double>(0);
+
 /// How wide the capsule is (requests pill and clock), so what hangs from it is
 /// never narrower and both edges line up.
 final _islandWidth = ValueNotifier<double>(0);
@@ -722,7 +729,14 @@ class RequestIslandSlot extends StatelessWidget {
           duration: const Duration(milliseconds: 420),
           curve: Curves.easeOutCubic,
           alignment: Alignment.centerRight,
-          child: child,
+          child: ValueListenableBuilder<double>(
+            valueListenable: _slotExtra,
+            child: child,
+            builder: (context, extra, child) => Padding(
+              padding: EdgeInsets.only(right: extra),
+              child: child,
+            ),
+          ),
         );
       },
     );
@@ -1116,6 +1130,9 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
   _closeAlert();
   final linked = requestIslandLink.leader != null;
   _timelineOpen = true;
+  if (linked && _islandWidth.value > 0) {
+    _slotExtra.value = math.max(0, _kListWidth - _islandWidth.value);
+  }
   showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -1124,7 +1141,7 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
     transitionDuration: const Duration(milliseconds: 240),
     pageBuilder: (context, _, _) {
       final sheet = RequestHangingGlass(
-        width: 400,
+        width: _kListWidth,
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: _TimelineList(tmdbId: tmdbId),
@@ -1155,7 +1172,10 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
         child: child,
       ),
     ),
-  ).whenComplete(() => _timelineOpen = false);
+  ).whenComplete(() {
+    _timelineOpen = false;
+    _slotExtra.value = 0;
+  });
 }
 
 class _TimelineList extends StatelessWidget {

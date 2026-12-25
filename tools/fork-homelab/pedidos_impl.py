@@ -447,15 +447,15 @@ def _bazarr(imdb):
     if not re.fullmatch(r'tt\d+', imdb or ''): return None
     try:
         c = sqlite3.connect('file:%s?mode=ro' % os.path.join(BAZARR, 'db', 'bazarr.db'), uri=True, timeout=5)
-        row = c.execute('select missing_subtitles, failedAttempts, created_at_timestamp from table_movies where imdbId=?',
+        row = c.execute('select missing_subtitles, failedAttempts, created_at_timestamp, profileId from table_movies where imdbId=?',
                         (imdb,)).fetchone()
         c.close()
-        if not row or row[0] is None: return None
+        if not row or row[0] is None or row[3] is None: return None
         epocas = [float(x) for x in re.findall(r"'pb', (\d+(?:\.\d+)?)", str(row[1] or ''))]
         try: criado = datetime.datetime.strptime(str(row[2])[:19], '%Y-%m-%d %H:%M:%S')
         except ValueError: criado = None
         try:
-            with open(os.path.join(BAZARR, 'config', 'throttled_providers.dat'), encoding='utf-8') as f: pausa = f.read().strip() not in ('', '{}')
+            with open(os.path.join(BAZARR, 'config', 'throttled_providers.dat'), encoding='utf-8') as f: pausa = 'opensubtitlescom' in f.read()
         except OSError:
             pausa = False
         return {'falta': "'pb'" in row[0], 'criado': criado, 'pausa': pausa,
@@ -471,9 +471,10 @@ def _legenda(r, pronto, agora):
     srt = _srt_ptbr(r.get('imdb'))
     if srt: return 'pronta', max(pronto, srt)
     b = _bazarr(r.get('imdb'))
-    if b and not b['falta']: return 'pronta', pronto
+    # logo ao criar o filme, "nada falta" pode ser so "ainda nao calculei": espera 1 min para acreditar.
+    if b and not b['falta'] and (not b['criado'] or (agora - b['criado']).total_seconds() > 60): return 'pronta', pronto
     limite = pronto + datetime.timedelta(minutes=LEGENDA_MIN)
-    if b and not b['pausa']:
+    if b and b['falta'] and not b['pausa']:
         if b['falhou'] and b['falhou'] >= pronto: limite = min(limite, b['falhou'])
         limite = min(limite, max(pronto, b['criado'] or pronto) + datetime.timedelta(minutes=LEGENDA_BUSCA_MIN))
     return ('nao_veio', limite) if agora >= limite else ('buscando', None)
