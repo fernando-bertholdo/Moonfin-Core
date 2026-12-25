@@ -8,6 +8,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:get_it/get_it.dart';
 import 'package:moonfin_design/moonfin_design.dart';
 
@@ -38,6 +39,31 @@ final requestIslandLink = LayerLink();
 
 /// The list is open: its own rows already tell the news.
 bool _timelineOpen = false;
+
+/// How wide the capsule is (requests pill and clock), so what hangs from it is
+/// never narrower and both edges line up.
+final _islandWidth = ValueNotifier<double>(0);
+
+/// Tells what hangs from the capsule how wide it is, at every step of its
+/// growing and shrinking.
+class RequestIslandMeasure extends SingleChildRenderObjectWidget {
+  const RequestIslandMeasure({super.key, required Widget super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasure();
+}
+
+class _RenderMeasure extends RenderProxyBox {
+  @override
+  void performLayout() {
+    super.performLayout();
+    final width = size.width;
+    if (width == _islandWidth.value) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _islandWidth.value = width,
+    );
+  }
+}
 
 const _kOkText = Color(0xFFB9F5D0);
 
@@ -802,41 +828,51 @@ bool get hasVisibleRequests =>
     requestProgress.visibleInCapsule.isNotEmpty ||
     requestProgress.visible.isNotEmpty;
 
-/// Glass that hangs from the capsule.
-class _HangingGlass extends StatelessWidget {
+/// Glass that hangs from the capsule, as wide as it but at least [width].
+class RequestHangingGlass extends StatelessWidget {
   final Widget child;
   final double width;
 
-  const _HangingGlass({required this.child, required this.width});
+  const RequestHangingGlass({
+    super.key,
+    required this.child,
+    required this.width,
+  });
 
   @override
   Widget build(BuildContext context) {
     const radius = BorderRadius.all(Radius.circular(18));
     return Material(
       type: MaterialType.transparency,
-      child: Container(
-        width: width,
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: .45),
-              blurRadius: 32,
-              offset: const Offset(0, 14),
-            ),
-          ],
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-            child: Container(
-              decoration: BoxDecoration(
-                color: const Color(0xD61C1C20),
-                borderRadius: radius,
-                border: Border.all(color: Colors.white.withValues(alpha: .14)),
+      child: ValueListenableBuilder<double>(
+        valueListenable: _islandWidth,
+        builder: (context, island, child) =>
+            SizedBox(width: math.max(width, island), child: child),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: .45),
+                blurRadius: 32,
+                offset: const Offset(0, 14),
               ),
-              child: child,
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xD61C1C20),
+                  borderRadius: radius,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: .14),
+                  ),
+                ),
+                child: child,
+              ),
             ),
           ),
         ),
@@ -899,7 +935,7 @@ class _IslandAlertState extends State<_IslandAlert>
           child: ScaleTransition(
             scale: Tween(begin: .7, end: 1.0).animate(anim),
             alignment: const Alignment(.7, -1),
-            child: _HangingGlass(
+            child: RequestHangingGlass(
               width: 340,
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -1081,7 +1117,7 @@ void showRequestTimeline(BuildContext context, {int? tmdbId}) {
     barrierColor: Colors.black26,
     transitionDuration: const Duration(milliseconds: 240),
     pageBuilder: (context, _, _) {
-      final sheet = _HangingGlass(
+      final sheet = RequestHangingGlass(
         width: 400,
         child: Padding(
           padding: const EdgeInsets.all(16),

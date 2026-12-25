@@ -98,4 +98,34 @@ void main() {
     await mouse.removePointer();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('what hangs from the capsule is never narrower than it', (
+    tester,
+  ) async {
+    Widget at(double width) => MaterialApp(
+      home: Column(
+        children: [
+          Row(
+            children: [
+              RequestIslandMeasure(child: SizedBox(width: width, height: 10)),
+            ],
+          ),
+          const RequestHangingGlass(
+            width: 400,
+            child: SizedBox(height: 10, width: double.infinity),
+          ),
+        ],
+      ),
+    );
+    double glass() => tester.getSize(find.byType(RequestHangingGlass)).width;
+    await tester.pumpWidget(at(300));
+    await tester.pumpAndSettle();
+    expect(glass(), 400);
+    await tester.pumpWidget(at(452));
+    await tester.pumpAndSettle();
+    expect(glass(), 452);
+    await tester.pumpWidget(at(300));
+    await tester.pumpAndSettle();
+    expect(glass(), 400);
+  });
 }

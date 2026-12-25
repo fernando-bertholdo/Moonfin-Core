@@ -2016,10 +2016,12 @@ class _TopToolbarState extends State<TopToolbar> with RouteAware {
         height: c.maxHeight.isFinite ? c.maxHeight : 56,
         child: Stack(
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
+            RequestIslandMeasure(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
             ),
             Positioned(
               top: 0,
