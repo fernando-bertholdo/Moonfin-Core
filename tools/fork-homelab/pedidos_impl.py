@@ -292,7 +292,10 @@ FALHA = ('rd-filtro-nome', 'rd-bloqueado', 'giveup')
 # alem disto, a etapa fica amarela ("mais longa que o normal")
 LENTO_MIN = {'fila': 15, 'preparo': 30, 'biblioteca': 10}
 FASES = ['fila', 'preparo', 'pronto']
-# sem legenda em portugues depois disto, o filme conta como pronto mesmo assim
+BAZARR = os.environ.get('PEDIDOS_BAZARR', '/home/fernando/media-stack/bazarr-config')
+# a busca da chegada acha em 6 a 11 s (medido em 25/12); sem nada depois disto, ela nao achou
+LEGENDA_BUSCA_MIN = 3
+# ultimo recurso, so quando o Bazarr nao diz nada (filme ainda sem linha, provedor em pausa por cota)
 LEGENDA_MIN = 30
 # versao provisoria: depois disto deixa de esperar pela troca
 TROCA_MIN = 60
@@ -438,6 +441,28 @@ def _provisoria(tmdb, imdb):
     except Exception:
         return False
 
+def _bazarr(imdb):
+    """O que o Bazarr sabe da legenda pt-BR do filme: falta, ultima busca sem resultado, criado, provedor em pausa.
+    None quando ele ainda nao tem o filme ou nao calculou o que falta."""
+    if not re.fullmatch(r'tt\d+', imdb or ''): return None
+    try:
+        c = sqlite3.connect('file:%s?mode=ro' % os.path.join(BAZARR, 'db', 'bazarr.db'), uri=True, timeout=5)
+        row = c.execute('select missing_subtitles, failedAttempts, created_at_timestamp from table_movies where imdbId=?',
+                        (imdb,)).fetchone()
+        c.close()
+        if not row or row[0] is None: return None
+        epocas = [float(x) for x in re.findall(r"'pb', (\d+(?:\.\d+)?)", str(row[1] or ''))]
+        try: criado = datetime.datetime.strptime(str(row[2])[:19], '%Y-%m-%d %H:%M:%S')
+        except ValueError: criado = None
+        try:
+            with open(os.path.join(BAZARR, 'config', 'throttled_providers.dat'), encoding='utf-8') as f: pausa = f.read().strip() not in ('', '{}')
+        except OSError:
+            pausa = False
+        return {'falta': "'pb'" in row[0], 'criado': criado, 'pausa': pausa,
+                'falhou': datetime.datetime.fromtimestamp(max(epocas)) if epocas else None}
+    except Exception:
+        return None
+
 def _legenda(r, pronto, agora):
     """(estado, hora em que tudo ficou completo). Estado: pronta, buscando ou nao_veio (passou do limite)."""
     pronto = pronto or agora
@@ -445,7 +470,12 @@ def _legenda(r, pronto, agora):
     if v: return 'pronta', max(pronto, _t(v) or pronto)
     srt = _srt_ptbr(r.get('imdb'))
     if srt: return 'pronta', max(pronto, srt)
+    b = _bazarr(r.get('imdb'))
+    if b and not b['falta']: return 'pronta', pronto
     limite = pronto + datetime.timedelta(minutes=LEGENDA_MIN)
+    if b and not b['pausa']:
+        if b['falhou'] and b['falhou'] >= pronto: limite = min(limite, b['falhou'])
+        limite = min(limite, max(pronto, b['criado'] or pronto) + datetime.timedelta(minutes=LEGENDA_BUSCA_MIN))
     return ('nao_veio', limite) if agora >= limite else ('buscando', None)
 
 def _no_jellyfin(link):
