@@ -47,6 +47,7 @@ import '../../widgets/focus/context_menu_sheet.dart';
 import '../../widgets/focus/request_initial_focus.dart';
 import '../../widgets/sliding_pill_tabs.dart';
 import '../../widgets/skeleton/skeleton_library_grid.dart';
+import '../../../util/person_search.dart';
 import '../../../util/search_ranking.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -407,7 +408,7 @@ class _SearchScreenState extends State<SearchScreen>
   /// The chip that is on, by [SearchFilter.id].
   String? _filterId;
   _SearchView? _viewCache;
-  (Object, Object, String?, bool)? _viewKey;
+  (Object, Object, Object?, String?, bool)? _viewKey;
 
   /// The results as the screen shows them: narrowed by the chip that is on,
   /// with the Movies and Series tabs also holding what can be requested.
@@ -415,12 +416,13 @@ class _SearchScreenState extends State<SearchScreen>
     final kids = GetIt.instance<UserPreferences>().get(
       UserPreferences.kidsModeEnabled,
     );
-    final key = (_vm.results, _vm.seerrResults, _filterId, kids);
+    final key = (_vm.results, _vm.seerrResults, _vm.person, _filterId, kids);
     if (_viewCache != null && _viewKey == key) return _viewCache!;
     _viewKey = key;
     return _viewCache = _SearchView.build(
       results: _vm.results,
       seerr: kids ? const [] : _vm.seerrResults,
+      person: kids ? null : _vm.person,
       filterId: _filterId,
     );
   }
@@ -1602,7 +1604,9 @@ class _SearchScreenState extends State<SearchScreen>
       if (smartItems.isNotEmpty) 'smart',
       if (smartSeerr.isNotEmpty) 'smart_seerr',
     ];
+    final personTitles = _view.personTitles;
     _allRowIds = [
+      if (personTitles.isNotEmpty) 'person',
       if (top.isNotEmpty) 'top',
       if (smartFirst) ...smartIds,
       if (seerrEarly) 'seerr',
@@ -1612,6 +1616,7 @@ class _SearchScreenState extends State<SearchScreen>
       if (hasGames) 'games',
     ];
     int lengthOf(String id) => switch (id) {
+      'person' => personTitles.length,
       'top' => top.length,
       'smart' => smartItems.length,
       'smart_seerr' => smartSeerr.length,
@@ -1623,6 +1628,28 @@ class _SearchScreenState extends State<SearchScreen>
 
     Widget buildRow(int row, String id) {
       switch (id) {
+        case 'person':
+          const cardWidth = 108.0;
+          final person = _vm.person!;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: person.role == PersonRole.directing
+                ? l10n.searchDirectedBy(person.name)
+                : l10n.searchStarring(person.name),
+            rowHeight: cardWidth / (2 / 3) + 56,
+            children: [
+              for (var c = 0; c < personTitles.length; c++)
+                _seerrResultCard(
+                  item: personTitles[c],
+                  width: cardWidth,
+                  focusColor: focusColor,
+                  cardFocusExpansion: cardFocusExpansion,
+                  focusNode: _allCardNode(row, c),
+                  onNavKey: (node, event) =>
+                      _onAllCardKey(row, c, rowLens, event),
+                ),
+            ],
+          );
         case 'top':
           const cardWidth = 108.0;
           return LibraryRow(
@@ -2268,7 +2295,11 @@ class _SearchView {
     required this.otherVersions,
     required this.filters,
     required this.requestableByType,
+    required this.personTitles,
   });
+
+  /// The titles of the person the query names, after the chip.
+  final List<SeerrDiscoverItem> personTitles;
 
   /// Library groups after the chip, with Movies and Series added when only
   /// requestable titles answered.
@@ -2305,12 +2336,15 @@ class _SearchView {
   factory _SearchView.build({
     required List<SearchResultGroup> results,
     required List<SeerrDiscoverItem> seerr,
+    required PersonFilmography? person,
     required String? filterId,
   }) {
     final filters = availableSearchFilters([
       for (final g in results)
         for (final item in g.items) ?_libraryTitle(item),
       for (final item in seerr) ?_requestTitle(item),
+      for (final item in person?.titles ?? const <SeerrDiscoverItem>[])
+        ?_requestTitle(item),
     ]);
     final filter = filters.where((f) => f.id == filterId).firstOrNull;
     var groups = filter == null
@@ -2330,6 +2364,10 @@ class _SearchView {
             for (final item in seerr)
               if (filter.passes(_requestTitle(item))) item,
           ];
+    final personTitles = [
+      for (final item in person?.titles ?? const <SeerrDiscoverItem>[])
+        if (filter == null || filter.passes(_requestTitle(item))) item,
+    ];
     final grouped = groupVersions(
       shownSeerr,
       (SeerrDiscoverItem s) => versionKey(s.mediaType, s.title ?? s.name),
@@ -2339,13 +2377,21 @@ class _SearchView {
         for (final item in g.items)
           if (item.tmdbId != null) item.tmdbId!,
     };
-    List<SeerrDiscoverItem> requestable(String mediaType) => [
-      for (final s in shownSeerr)
-        if (s.mediaType == mediaType &&
-            !onServer.contains(s.id.toString()) &&
-            s.mediaInfo?.jellyfinMediaId == null)
-          s,
-    ];
+    // The named person's titles come first, those on the server too, since
+    // the library search does not find them by the person's name.
+    List<SeerrDiscoverItem> requestable(String mediaType) {
+      final seen = <int>{};
+      return [
+        for (final s in personTitles)
+          if (s.mediaType == mediaType && seen.add(s.id)) s,
+        for (final s in shownSeerr)
+          if (s.mediaType == mediaType &&
+              !onServer.contains(s.id.toString()) &&
+              s.mediaInfo?.jellyfinMediaId == null &&
+              seen.add(s.id))
+            s,
+      ];
+    }
     final requestableByType = {
       'Movie': requestable('movie'),
       'Series': requestable('tv'),
@@ -2383,6 +2429,7 @@ class _SearchView {
       },
       filters: filters,
       requestableByType: requestableByType,
+      personTitles: personTitles,
     );
   }
 }

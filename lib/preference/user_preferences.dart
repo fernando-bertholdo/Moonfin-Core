@@ -4915,7 +4915,7 @@ class UserPreferences extends ChangeNotifier {
 
   static final personPageGroupItems = Preference<bool>(
     key: 'pref_person_page_group_items',
-    defaultValue: false,
+    defaultValue: true,
   );
 
   SeriesTrackPreference getSeriesSubtitlePreference(String seriesId) {

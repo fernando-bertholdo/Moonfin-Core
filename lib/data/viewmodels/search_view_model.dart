@@ -11,6 +11,7 @@ import '../../l10n/current_app_localizations.dart';
 import '../../preference/user_preferences.dart';
 import '../../util/accent_folding.dart';
 import '../../util/search_ranking.dart';
+import '../../util/person_search.dart';
 import '../../util/seerr_search_fallback.dart';
 import '../models/aggregated_item.dart';
 import '../repositories/multi_server_repository.dart';
@@ -151,6 +152,11 @@ class SearchViewModel extends ChangeNotifier {
   List<SeerrDiscoverItem> _seerrResults = const [];
   List<SeerrDiscoverItem> get seerrResults => _seerrResults;
 
+  /// The person the query names ("wes and" -> Wes Anderson) and their titles,
+  /// which the title searches would not find. Null when the query names no one.
+  PersonFilmography? _person;
+  PersonFilmography? get person => _person;
+
   List<GameSearchResult> _gameResults = const [];
   List<GameSearchResult> get gameResults => _gameResults;
 
@@ -241,6 +247,7 @@ class SearchViewModel extends ChangeNotifier {
     if (trimmed.isEmpty) {
       _results = const [];
       _seerrResults = const [];
+      _person = null;
       _gameResults = const [];
       _smartResults = SmartSearchResults.empty;
       _smartQuery = '';
@@ -304,7 +311,8 @@ class SearchViewModel extends ChangeNotifier {
               Future.value(const <AggregatedItem>[]),
             )
           : await _buildGroupedGlobalResults(searchText, activeGroups);
-      final seerr = rankRequestResults(await seerrFuture, intent);
+      final seerrAnswer = await seerrFuture;
+      final seerr = rankRequestResults(seerrAnswer, intent);
       final games = await gamesFuture;
 
       // With nothing else to show, the results wait for smart search and
@@ -328,6 +336,11 @@ class SearchViewModel extends ChangeNotifier {
         people ?? const [],
       );
       _seerrResults = seerr;
+      final named = namedPerson(searchText, seerrAnswer);
+      if (named?.id != _person?.id) _person = null;
+      if (named != null && _person == null) {
+        unawaited(_loadPerson(named, run, query));
+      }
       _gameResults = games;
       if (smart != null || _smartQuery != query) {
         _smartResults = smart ?? SmartSearchResults.empty;
@@ -514,6 +527,32 @@ class SearchViewModel extends ChangeNotifier {
       );
     } catch (_) {
       return const [];
+    }
+  }
+
+  Future<void> _loadPerson(
+    SeerrDiscoverItem person,
+    int run,
+    String query,
+  ) async {
+    final repo = _seerrRepository;
+    if (repo == null) return;
+    try {
+      final credits = await repo.getPersonCombinedCredits(person.id);
+      if (run != _searchRun || query != _query) return;
+      final titles = filmographyFor(credits)
+          .where((item) => !item.isBlacklisted)
+          .toList();
+      if (titles.isEmpty) return;
+      _person = (
+        id: person.id,
+        name: person.name ?? '',
+        role: roleFromCredits(credits),
+        titles: titles,
+      );
+      notifyListeners();
+    } catch (_) {
+      // Without the credits the search shows what it found by name.
     }
   }
 

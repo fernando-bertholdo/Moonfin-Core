@@ -9449,6 +9449,8 @@
   "searchToRequest": "Para pedir",
   "searchOtherVersions": "{count, plural, =1{+1 versão} other{+{count} versões}}",
   "searchDecadeFilter": "Anos {decade}",
+  "searchDirectedBy": "Realizados por {name}",
+  "searchStarring": "Com {name}",
   "searchAnimeFilter": "Anime",
   "homePeekCards": "Prévia nos cards",
   "homePeekCardsDescription": "Ao parar num card, ele mostra fotos de cena do título, e Enter ou um clique abre os detalhes embaixo da fileira",

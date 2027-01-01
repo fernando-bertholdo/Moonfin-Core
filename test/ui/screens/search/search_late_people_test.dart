@@ -73,9 +73,15 @@ class _FakePluginSyncService extends ChangeNotifier
 }
 
 class _FakeSeerrRepository extends Fake implements SeerrRepository {
-  _FakeSeerrRepository([this.results = const []]);
+  _FakeSeerrRepository([this.results = const [], this.credits]);
 
   final List<SeerrDiscoverItem> results;
+  final SeerrPersonCombinedCredits? credits;
+
+  @override
+  Future<SeerrPersonCombinedCredits> getPersonCombinedCredits(
+    int personId,
+  ) async => credits ?? const SeerrPersonCombinedCredits();
 
   @override
   Future<void> ensureInitialized({bool force = false}) async {}
@@ -558,4 +564,70 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('a partial name shows what the person directed first', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    SeerrDiscoverItem m(int id, String title, String job, String date) =>
+        SeerrDiscoverItem.fromJson({
+          'id': id,
+          'mediaType': 'movie',
+          'title': title,
+          'releaseDate': date,
+          'posterPath': '/p.jpg',
+          'job': job,
+        });
+    GetIt.instance.registerSingletonAsync<SeerrRepository>(
+      () async => _FakeSeerrRepository(
+        [
+          SeerrDiscoverItem.fromJson(const {
+            'id': 1,
+            'mediaType': 'movie',
+            'title': 'Wes and Kyra',
+          }),
+          SeerrDiscoverItem.fromJson(const {
+            'id': 5655,
+            'mediaType': 'person',
+            'name': 'Wes Anderson',
+          }),
+        ],
+        SeerrPersonCombinedCredits(
+          crew: [
+            m(11, 'Asteroid City', 'Director', '2023-06-16'),
+            m(11, 'Asteroid City', 'Producer', '2023-06-16'),
+            m(10, 'Rushmore', 'Director', '1998-09-17'),
+            m(12, 'Bottle Rocket', 'Director', '1996-02-21'),
+          ],
+        ),
+      ),
+    );
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SearchScreen(initialQuery: 'wes and'),
+      ),
+    );
+    Future<void> settle() => tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      await settle();
+    }
+
+    double top(String text) => tester.getTopLeft(find.text(text).first).dy;
+    expect(find.text('Directed by Wes Anderson'), findsOneWidget);
+    expect(top('Directed by Wes Anderson'), lessThan(top('Movies')));
+    // One card per title, even with two jobs on it.
+    expect(find.text('Asteroid City'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Asteroid City')).dx,
+      lessThan(tester.getTopLeft(find.text('Rushmore')).dx),
+    );
+
+    itemsApi.people!.complete({'Items': []});
+    await settle();
+  });
 }
