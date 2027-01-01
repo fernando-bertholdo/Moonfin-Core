@@ -27,6 +27,7 @@ import '../../../preference/user_preferences.dart';
 import '../../../preference/seerr_preferences.dart';
 import '../../navigation/destinations.dart';
 import '../../navigation/route_lifecycle_observer.dart';
+import '../../../util/accent_folding.dart';
 import '../../../util/artwork_request_size.dart';
 import '../../../util/platform_detection.dart';
 import '../../../util/game_library.dart';
@@ -148,6 +149,7 @@ class _SearchScreenState extends State<SearchScreen>
 
     if (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) {
       _searchController.text = widget.initialQuery!;
+      _lastSearchText = widget.initialQuery!;
       _vm.searchImmediate(widget.initialQuery!);
     }
 
@@ -295,16 +297,137 @@ class _SearchScreenState extends State<SearchScreen>
     if (!_applyingRemoteSearch && _searchController.text != _lastSearchText) {
       widget.remoteSearch?.close();
     }
+    final changed = _searchController.text != _lastSearchText;
     _lastSearchText = _searchController.text;
+    if (changed && !PlatformDetection.isTV && !_applyingRemoteSearch) {
+      _askTypeahead(_searchController.text);
+    }
     _vm.searchDebounced(_searchController.text);
     if (mounted) setState(() {});
   }
 
-  Future<List<String>> _fetchKeyboardSuggestions(String query) {
+  Future<List<String>> _fetchKeyboardSuggestions(String query) async {
+    final fromServer = await _vm.serverSuggestions(query, limit: 5);
+    if (fromServer != null && fromServer.isNotEmpty) return fromServer;
     return _searchRepository.suggest(
       query,
       parentId: widget.scopedLibraryId,
       limit: 5,
+    );
+  }
+
+  // ---- Suggestions under the desktop search field ----
+
+  List<String> _typeahead = const [];
+  int _typeaheadIndex = -1;
+  bool _typeaheadOpen = false;
+  Timer? _typeaheadTimer;
+  int _typeaheadRun = 0;
+
+  bool get _showTypeahead =>
+      !PlatformDetection.isTV &&
+      _typeaheadOpen &&
+      _typeahead.isNotEmpty &&
+      _searchInputFocus.hasFocus;
+
+  void _closeTypeahead() {
+    _typeaheadTimer?.cancel();
+    _typeaheadRun++;
+    if (!_typeaheadOpen && _typeaheadIndex < 0) return;
+    _typeaheadOpen = false;
+    _typeaheadIndex = -1;
+    if (mounted) setState(() {});
+  }
+
+  void _askTypeahead(String text) {
+    _typeaheadTimer?.cancel();
+    final run = ++_typeaheadRun;
+    if (text.trim().length < 2) {
+      _typeahead = const [];
+      _typeaheadIndex = -1;
+      return;
+    }
+    _typeaheadTimer = Timer(const Duration(milliseconds: 120), () async {
+      final found = await _fetchKeyboardSuggestions(text);
+      if (!mounted || run != _typeaheadRun) return;
+      // The exact text already typed is no suggestion.
+      final typed = foldForSearch(text.trim());
+      setState(() {
+        _typeahead = [
+          for (final s in found)
+            if (foldForSearch(s) != typed) s,
+        ].take(6).toList();
+        _typeaheadIndex = -1;
+        _typeaheadOpen = true;
+      });
+    });
+  }
+
+  void _pickTypeahead(String text) {
+    _closeTypeahead();
+    _onSearchSubmitted(text);
+  }
+
+  Widget _buildTypeahead() {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: TextFieldTapRegion(
+            child: Material(
+              color: AppColorScheme.surfaceVariant,
+              elevation: 8,
+              borderRadius: BorderRadius.circular(10),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < _typeahead.length; i++)
+                    InkWell(
+                      canRequestFocus: false,
+                      onTap: () => _pickTypeahead(_typeahead[i]),
+                      child: Container(
+                        width: double.infinity,
+                        color: i == _typeaheadIndex
+                            ? AppColorScheme.onSurface.withValues(alpha: 0.12)
+                            : null,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.search,
+                              size: 18,
+                              color: AppColorScheme.onSurface.withValues(
+                                alpha: 0.6,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                _typeahead[i],
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppColorScheme.onSurface,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -333,6 +456,10 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   void _onSearchSubmitted(String query) {
+    if (_showTypeahead && _typeaheadIndex >= 0) {
+      query = _typeahead[_typeaheadIndex];
+    }
+    _closeTypeahead();
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
 
@@ -408,7 +535,7 @@ class _SearchScreenState extends State<SearchScreen>
   /// The chip that is on, by [SearchFilter.id].
   String? _filterId;
   _SearchView? _viewCache;
-  (Object, Object, Object?, String?, bool)? _viewKey;
+  (Object, Object, Object?, Object, String?, bool)? _viewKey;
 
   /// The results as the screen shows them: narrowed by the chip that is on,
   /// with the Movies and Series tabs also holding what can be requested.
@@ -416,13 +543,21 @@ class _SearchScreenState extends State<SearchScreen>
     final kids = GetIt.instance<UserPreferences>().get(
       UserPreferences.kidsModeEnabled,
     );
-    final key = (_vm.results, _vm.seerrResults, _vm.person, _filterId, kids);
+    final key = (
+      _vm.results,
+      _vm.seerrResults,
+      _vm.person,
+      _vm.serverRows,
+      _filterId,
+      kids,
+    );
     if (_viewCache != null && _viewKey == key) return _viewCache!;
     _viewKey = key;
     return _viewCache = _SearchView.build(
       results: _vm.results,
       seerr: kids ? const [] : _vm.seerrResults,
       person: kids ? null : _vm.person,
+      personLibrary: _vm.personLibraryItems,
       filterId: _filterId,
     );
   }
@@ -770,6 +905,7 @@ class _SearchScreenState extends State<SearchScreen>
     _voiceFocus.removeListener(_onFocusChanged);
     _searchFocus.removeListener(_onFocusChanged);
     _searchInputFocus.removeListener(_onFocusChanged);
+    _typeaheadTimer?.cancel();
     _voiceController.removeListener(_onVoiceControllerChanged);
     _voiceController.dispose();
     _voiceFocus.dispose();
@@ -983,6 +1119,22 @@ class _SearchScreenState extends State<SearchScreen>
   KeyEventResult _onSearchInputKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
+    }
+    if (_showTypeahead) {
+      if (event.logicalKey.isDownKey &&
+          _typeaheadIndex < _typeahead.length - 1) {
+        setState(() => _typeaheadIndex++);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey.isUpKey && _typeaheadIndex >= 0) {
+        setState(() => _typeaheadIndex--);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        _closeTypeahead();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey.isDownKey) _closeTypeahead();
     }
     if (event.logicalKey.isDownKey) {
       if (_tabCount == 0) return KeyEventResult.ignored;
@@ -1258,7 +1410,20 @@ class _SearchScreenState extends State<SearchScreen>
                   ),
                 ),
               ),
-              Expanded(child: _buildBody()),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: _buildBody()),
+                    if (_showTypeahead)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: 4,
+                        child: _buildTypeahead(),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -1606,9 +1771,21 @@ class _SearchScreenState extends State<SearchScreen>
     ];
     final personTitles = _view.personTitles;
     final awardTitles = _vm.award?.titles ?? const <AggregatedItem>[];
+    final kids = GetIt.instance<UserPreferences>().get(
+      UserPreferences.kidsModeEnabled,
+    );
+    // The server's rows stand in for the app's own person and award rows.
+    final serverRows = [
+      for (final r in _vm.serverRows)
+        if (!kids || r.libraryItems.isNotEmpty) r,
+    ];
+    List<Object> serverEntries(int i) => kids
+        ? serverRows[i].libraryItems
+        : serverRows[i].entries;
     _allRowIds = [
-      if (awardTitles.isNotEmpty) 'award',
-      if (personTitles.isNotEmpty) 'person',
+      for (var i = 0; i < serverRows.length; i++) 'srv:$i',
+      if (serverRows.isEmpty && awardTitles.isNotEmpty) 'award',
+      if (serverRows.isEmpty && personTitles.isNotEmpty) 'person',
       if (top.isNotEmpty) 'top',
       if (smartFirst) ...smartIds,
       if (seerrEarly) 'seerr',
@@ -1618,6 +1795,9 @@ class _SearchScreenState extends State<SearchScreen>
       if (hasGames) 'games',
     ];
     int lengthOf(String id) => switch (id) {
+      _ when id.startsWith('srv:') => serverEntries(
+        int.parse(id.substring(4)),
+      ).length,
       'award' => awardTitles.length,
       'person' => personTitles.length,
       'top' => top.length,
@@ -1630,6 +1810,41 @@ class _SearchScreenState extends State<SearchScreen>
     final rowLens = [for (final id in _allRowIds) lengthOf(id)];
 
     Widget buildRow(int row, String id) {
+      if (id.startsWith('srv:')) {
+        const cardWidth = 108.0;
+        final i = int.parse(id.substring(4));
+        final entries = serverEntries(i);
+        return LibraryRow(
+          key: _allRowKey(row),
+          title: serverRows[i].title,
+          rowHeight: cardWidth / (2 / 3) + 56,
+          children: [
+            for (var c = 0; c < entries.length; c++)
+              switch (entries[c]) {
+                final AggregatedItem item => _resultItemCard(
+                  item: item,
+                  width: cardWidth,
+                  ar: 2 / 3,
+                  focusColor: focusColor,
+                  cardFocusExpansion: cardFocusExpansion,
+                  focusNode: _allCardNode(row, c),
+                  onNavKey: (node, event) =>
+                      _onAllCardKey(row, c, rowLens, event),
+                ),
+                final SeerrDiscoverItem item => _seerrResultCard(
+                  item: item,
+                  width: cardWidth,
+                  focusColor: focusColor,
+                  cardFocusExpansion: cardFocusExpansion,
+                  focusNode: _allCardNode(row, c),
+                  onNavKey: (node, event) =>
+                      _onAllCardKey(row, c, rowLens, event),
+                ),
+                _ => const SizedBox.shrink(),
+              },
+          ],
+        );
+      }
       switch (id) {
         case 'award':
           const cardWidth = 108.0;
@@ -2356,12 +2571,46 @@ class _SearchView {
         )
       : null;
 
+  /// The person's library titles lead the Movies and Series groups, since
+  /// the library search by the person's name does not find them.
+  static List<SearchResultGroup> _withPersonLibrary(
+    List<SearchResultGroup> results,
+    List<AggregatedItem> titles,
+  ) {
+    var out = [...results];
+    for (final type in const ['Movie', 'Series']) {
+      final mine = [for (final t in titles) if (t.type == type) t];
+      if (mine.isEmpty) continue;
+      final i = out.indexWhere((g) => g.itemTypes.first == type);
+      if (i < 0) {
+        out = [
+          SearchResultGroup(
+            title: type == 'Movie' ? 'Movies' : 'Series',
+            itemTypes: [type],
+            items: mine,
+          ),
+          ...out,
+        ];
+        continue;
+      }
+      final ids = {for (final t in mine) t.id};
+      out[i] = out[i].copyWith(
+        items: [...mine, ...out[i].items.where((t) => !ids.contains(t.id))],
+      );
+    }
+    return out;
+  }
+
   factory _SearchView.build({
     required List<SearchResultGroup> results,
     required List<SeerrDiscoverItem> seerr,
     required PersonFilmography? person,
     required String? filterId,
+    List<AggregatedItem> personLibrary = const [],
   }) {
+    if (personLibrary.isNotEmpty) {
+      results = _withPersonLibrary(results, personLibrary);
+    }
     final filters = availableSearchFilters([
       for (final g in results)
         for (final item in g.items) ?_libraryTitle(item),

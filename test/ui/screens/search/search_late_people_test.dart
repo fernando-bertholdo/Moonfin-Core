@@ -68,6 +68,27 @@ class _FakePluginSyncService extends ChangeNotifier
     int limit = 20,
   }) async => smartAnswer;
 
+  Map<String, dynamic>? understandAnswer;
+  List<Map<String, dynamic>>? suggestAnswer;
+  final suggestAsked = <String>[];
+
+  @override
+  Future<Map<String, dynamic>?> fetchSearchUnderstand(
+    MediaServerClient client,
+    String query, {
+    String? language,
+  }) async => understandAnswer;
+
+  @override
+  Future<List<Map<String, dynamic>>?> fetchSearchSuggest(
+    MediaServerClient client,
+    String query, {
+    int limit = 8,
+  }) async {
+    suggestAsked.add(query);
+    return suggestAnswer;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -671,5 +692,105 @@ void main() {
 
     itemsApi.people!.complete({'Items': []});
     await settle();
+  });
+
+  testWidgets('the server rows lead and the person titles join Movies', (
+    tester,
+  ) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    GetIt.instance.registerSingletonAsync<SeerrRepository>(
+      () async => _FakeSeerrRepository(),
+    );
+    pluginSync.understandAnswer = {
+      'Rows': [
+        {
+          'Id': 'person',
+          'Kind': 'person',
+          'Title': 'Dirigidos por Wes Anderson',
+          'Person': {'Name': 'Wes Anderson', 'TmdbId': 5655, 'Role': 'directing'},
+          'Entries': [
+            {
+              'Item': {'Id': 'lib1', 'Name': 'Rushmore', 'Type': 'Movie'},
+            },
+            {
+              'Seerr': {
+                'id': 11,
+                'mediaType': 'movie',
+                'title': 'Asteroid City',
+              },
+            },
+          ],
+        },
+      ],
+    };
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SearchScreen(initialQuery: 'wes and'),
+      ),
+    );
+    Future<void> settle() => tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      await settle();
+    }
+
+    double top(String text) => tester.getTopLeft(find.text(text).first).dy;
+    expect(find.text('Dirigidos por Wes Anderson'), findsOneWidget);
+    expect(top('Dirigidos por Wes Anderson'), lessThan(top('Movies')));
+    expect(find.text('Asteroid City'), findsOneWidget);
+    // The person's library title is also in the Movies row, first.
+    expect(find.text('Rushmore'), findsNWidgets(2));
+    expect(
+      tester.getTopLeft(find.text('Rushmore').last).dx,
+      lessThan(tester.getTopLeft(find.text('Movie One')).dx),
+    );
+
+    itemsApi.people!.complete({'Items': []});
+    await settle();
+  });
+
+  testWidgets('typing on desktop offers the server names, Enter picks one', (
+    tester,
+  ) async {
+    pluginSync.suggestAnswer = [
+      {'Text': 'Wes Anderson', 'Kind': 'Person', 'InLibrary': true},
+      {'Text': 'Westworld', 'Kind': 'Series', 'InLibrary': true},
+    ];
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SearchScreen(),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    await tester.enterText(find.byType(TextField), 'wes');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(pluginSync.suggestAsked, contains('wes'));
+    expect(find.text('Wes Anderson'), findsOneWidget);
+    expect(find.text('Westworld'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Westworld',
+    );
+    // Picking closes the list.
+    expect(find.text('Wes Anderson'), findsNothing);
+
+    itemsApi.people?.complete({'Items': []});
+    await tester.pump(const Duration(seconds: 1));
   });
 }

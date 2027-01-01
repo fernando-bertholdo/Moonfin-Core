@@ -1519,6 +1519,58 @@ class PluginSyncService extends ChangeNotifier {
     return null;
   }
 
+  /// What the server read in a search and the rows that answer it (a
+  /// person's films, an Oscar category, a genre and a period). Null when the
+  /// server has no such endpoint, so the app falls back to its own reading.
+  Future<Map<String, dynamic>?> fetchSearchUnderstand(
+    MediaServerClient client,
+    String query, {
+    String? language,
+  }) async {
+    final ep = await moonbaseEndpoint(client, _dio);
+    if (ep == null) return null;
+    try {
+      final response = await _dio.get(
+        '${ep.base}/Moonfin/Search/Understand',
+        queryParameters: {'query': query, 'language': ?language},
+        options: Options(headers: ep.headers),
+      );
+      if (response.data is Map<String, dynamic>) {
+        return response.data as Map<String, dynamic>;
+      }
+    } catch (e) {
+      debugPrint('[PluginSyncService] fetchSearchUnderstand failed: $e');
+    }
+    return null;
+  }
+
+  /// Names to offer while typing. Null when the server has no such endpoint.
+  Future<List<Map<String, dynamic>>?> fetchSearchSuggest(
+    MediaServerClient client,
+    String query, {
+    int limit = 8,
+  }) async {
+    final ep = await moonbaseEndpoint(client, _dio);
+    if (ep == null) return null;
+    try {
+      final response = await _dio.get(
+        '${ep.base}/Moonfin/Search/Suggest',
+        queryParameters: {'query': query, 'limit': limit},
+        options: Options(headers: ep.headers),
+      );
+      final data = response.data;
+      if (data is Map && data['Suggestions'] is List) {
+        return [
+          for (final s in data['Suggestions'] as List)
+            if (s is Map) s.cast<String, dynamic>(),
+        ];
+      }
+    } catch (e) {
+      debugPrint('[PluginSyncService] fetchSearchSuggest failed: $e');
+    }
+    return null;
+  }
+
   /// The seasonal Home row Moonbase built for this user. [country] is the
   /// viewer's two letter code, ZZ for "other", or null to let the server fall
   /// back to its own. [allYear] asks for a row outside the holiday dates too.

@@ -14,6 +14,7 @@ import '../../util/search_ranking.dart';
 import '../../util/award_search.dart';
 import '../../util/person_search.dart';
 import '../../util/seerr_search_fallback.dart';
+import '../../util/server_search.dart';
 import '../models/aggregated_item.dart';
 import '../repositories/multi_server_repository.dart';
 import '../repositories/search_repository.dart';
@@ -164,6 +165,21 @@ class SearchViewModel extends ChangeNotifier {
   ({AggregatedItem collection, List<AggregatedItem> titles})? get award =>
       _award;
 
+  /// The rows the server built for the query (a person, an Oscar category,
+  /// a genre and a period). When the server answers, its reading replaces the
+  /// app's own person and award lookups.
+  List<ServerSearchRow> _serverRows = const [];
+  List<ServerSearchRow> get serverRows => _serverRows;
+  // The query the server answered, even with no rows.
+  String _serverQuery = '';
+
+  /// The library titles of the person the server found, which the library
+  /// search by name would not bring, for the Movies and Series tabs.
+  List<AggregatedItem> get personLibraryItems => [
+    for (final r in _serverRows)
+      if (r.kind == 'person') ...r.libraryItems,
+  ];
+
   List<GameSearchResult> _gameResults = const [];
   List<GameSearchResult> get gameResults => _gameResults;
 
@@ -256,6 +272,8 @@ class SearchViewModel extends ChangeNotifier {
       _seerrResults = const [];
       _person = null;
       _award = null;
+      _serverRows = const [];
+      _serverQuery = '';
       _gameResults = const [];
       _smartResults = SmartSearchResults.empty;
       _smartQuery = '';
@@ -299,6 +317,7 @@ class SearchViewModel extends ChangeNotifier {
           : _searchGroups();
       final seerrFuture = _fetchSeerrResults(searchText);
       final smartFuture = _fetchSmartResults(query);
+      final understandFuture = _fetchServerRows(query);
       final gamesFuture = _scopedParentId != null
           ? Future.value(const <GameSearchResult>[])
           : _fetchGameResults(query);
@@ -344,22 +363,27 @@ class SearchViewModel extends ChangeNotifier {
         people ?? const [],
       );
       _seerrResults = seerr;
-      final named = namedPerson(searchText, seerrAnswer);
-      if (named?.id != _person?.id) _person = null;
-      if (named != null && _person == null) {
-        unawaited(_loadPerson(named, run, query));
-      }
-      final collections = [
-        for (final g in _results)
-          if (g.itemTypes.contains('BoxSet')) ...g.items,
-      ];
-      final awardIndex = awardCollectionIndex(query, [
-        for (final c in collections) c.name,
-      ]);
-      final awardPick = awardIndex == null ? null : collections[awardIndex];
-      if (awardPick?.id != _award?.collection.id) _award = null;
-      if (awardPick != null && _award == null) {
-        unawaited(_loadAward(awardPick, run, query));
+      if (_serverQuery != query) _serverRows = const [];
+      unawaited(_applyServerRows(understandFuture, run, query));
+      // Once the server has read this query, its rows stand for these.
+      if (_serverQuery != query) {
+        final named = namedPerson(searchText, seerrAnswer);
+        if (named?.id != _person?.id) _person = null;
+        if (named != null && _person == null) {
+          unawaited(_loadPerson(named, run, query));
+        }
+        final collections = [
+          for (final g in _results)
+            if (g.itemTypes.contains('BoxSet')) ...g.items,
+        ];
+        final awardIndex = awardCollectionIndex(query, [
+          for (final c in collections) c.name,
+        ]);
+        final awardPick = awardIndex == null ? null : collections[awardIndex];
+        if (awardPick?.id != _award?.collection.id) _award = null;
+        if (awardPick != null && _award == null) {
+          unawaited(_loadAward(awardPick, run, query));
+        }
       }
       _gameResults = games;
       if (smart != null || _smartQuery != query) {
@@ -558,6 +582,7 @@ class SearchViewModel extends ChangeNotifier {
     try {
       final titles = await _searchRepository.collectionItems(collection.id);
       if (run != _searchRun || query != _query || titles.isEmpty) return;
+      if (_serverQuery == query) return;
       _award = (collection: collection, titles: titles);
       notifyListeners();
     } catch (_) {
@@ -575,6 +600,7 @@ class SearchViewModel extends ChangeNotifier {
     try {
       final credits = await repo.getPersonCombinedCredits(person.id);
       if (run != _searchRun || query != _query) return;
+      if (_serverQuery == query) return;
       final titles = filmographyFor(credits)
           .where((item) => !item.isBlacklisted)
           .toList();
@@ -589,6 +615,83 @@ class SearchViewModel extends ChangeNotifier {
     } catch (_) {
       // Without the credits the search shows what it found by name.
     }
+  }
+
+  /// Names the server offers while [typed] is being typed (library titles
+  /// and people first, then titles to request), or null when the server has
+  /// no such list, so the caller can fall back to its own.
+  Future<List<String>?> serverSuggestions(String typed, {int limit = 6}) async {
+    final pluginSync = _pluginSync;
+    if (pluginSync == null || _scopedParentId != null) return null;
+    if (_client.serverType == ServerType.plex) return null;
+    final text = typed.trim();
+    if (text.length < 2) return const [];
+    try {
+      final found = await pluginSync
+          .fetchSearchSuggest(_client, text, limit: limit)
+          .timeout(const Duration(seconds: 3));
+      if (found == null) return null;
+      final seerr = _seerrRepository?.isAvailable ?? false;
+      final seen = <String>{};
+      return [
+        for (final s in found)
+          if ((s['InLibrary'] == true || seerr) &&
+              (s['Text']?.toString() ?? '').isNotEmpty &&
+              seen.add(foldForSearch(s['Text'].toString())))
+            s['Text'].toString(),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The server's reading of [query], or null when it has none to give
+  /// (no Moonbase, an older one, a library search or a timeout).
+  Future<List<ServerSearchRow>?> _fetchServerRows(String query) async {
+    final pluginSync = _pluginSync;
+    if (pluginSync == null || _scopedParentId != null) return null;
+    if (query.toLowerCase().startsWith('studio:')) return null;
+    if (_client.serverType == ServerType.plex) return null;
+    try {
+      final data = await pluginSync
+          .fetchSearchUnderstand(
+            _client,
+            query,
+            language: currentAppLocalizations().localeName,
+          )
+          .timeout(_smartTimeout);
+      if (data == null || data['Rows'] is! List) return null;
+      return parseServerSearchRows(
+        data,
+        serverId: _client.baseUrl,
+        includeSeerr: _seerrRepository?.isAvailable ?? false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _applyServerRows(
+    Future<List<ServerSearchRow>?> rows,
+    int run,
+    String query,
+  ) async {
+    final found = await rows;
+    if (found == null || run != _searchRun || query != _query) return;
+    _serverQuery = query;
+    _serverRows = found;
+    // The server's reading wins over the app's own guesses.
+    _award = null;
+    final p = found.where((r) => r.kind == 'person').firstOrNull;
+    _person = p?.person == null
+        ? null
+        : (
+            id: p!.person!.id,
+            name: p.person!.name,
+            role: p.person!.role,
+            titles: p.requestable,
+          );
+    notifyListeners();
   }
 
   Future<SmartSearchResults> _fetchSmartResults(String query) async {
