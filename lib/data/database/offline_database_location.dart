@@ -12,7 +12,10 @@ const _databasePath = 'Moonfin/DB/offline.db';
 /// folder under $XDG_DATA_HOME, like the rest of its files. Documents there is
 /// whatever xdg-user-dir answers, which is $HOME itself when no Documents
 /// folder is set up, and in a Flatpak without home access that $HOME is a
-/// tmpfs wiped on exit.
+/// tmpfs wiped on exit. macOS keeps it under Application Support: Documents is
+/// guarded there, and until someone answers the system's prompt opening the
+/// database blocks, and so does quitting. Builds signed locally are asked
+/// again after every update.
 ///
 /// It's picked once per launch, so a later call can't take the old database
 /// over while the open connection still writes to it.
@@ -24,7 +27,7 @@ Future<File> _pickDatabaseFile() async {
   if (PlatformDetection.isAppleTV) {
     return _fileUnder(await getApplicationCacheDirectory());
   }
-  if (!PlatformDetection.isLinux) {
+  if (!PlatformDetection.isLinux && !PlatformDetection.isMacOS) {
     return _fileUnder(await getApplicationDocumentsDirectory());
   }
 
@@ -39,9 +42,10 @@ Future<File> _fileUnder(Directory base) async {
   return file;
 }
 
-// Earlier Linux builds kept the database under Documents. When the app can
-// still read that copy, take it over once so existing downloads survive. It's
-// copied rather than moved because an older build may still use it.
+// Earlier Linux and macOS builds kept the database under Documents. When the
+// app can still read that copy, take it over once so existing downloads
+// survive. On macOS that one read can raise the Documents prompt a last time.
+// It's copied rather than moved because an older build may still use it.
 //
 // Returns the old file when it can't be copied cleanly yet, so this launch
 // opens it where it is and a later launch tries again. A journal left by a
@@ -64,7 +68,17 @@ Future<File?> _copyFromDocuments(File target) async {
     final partial = await source.copy('${target.path}.part');
     await partial.rename(target.path);
     return null;
+  } on FileSystemException catch (e) {
+    // Refused at the macOS prompt: the old file can't be opened there either.
+    if (PlatformDetection.isMacOS &&
+        _deniedCodes.contains(e.osError?.errorCode)) {
+      return null;
+    }
+    return source;
   } on Exception {
     return source;
   }
 }
+
+// EPERM and EACCES.
+const _deniedCodes = {1, 13};
