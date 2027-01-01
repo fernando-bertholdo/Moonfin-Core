@@ -149,9 +149,8 @@ List<AggregatedItem> sortJellyfinFilmography(
 ) {
   final sorted = List<AggregatedItem>.from(items);
   if (sortOption == 'alphabetical') {
-    return sorted..sort(
-      (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
-    );
+    return sorted
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
 
   final ascending = sortOption == 'releaseDateAsc';
@@ -179,4 +178,41 @@ List<AggregatedItem> sortJellyfinFilmography(
   });
 
   return sorted;
+}
+
+const _portugueseJobs = {
+  'Director': 'Direção',
+  'Co-Director': 'Codireção',
+  'Screenplay': 'Roteiro',
+  'Writer': 'Roteiro',
+  'Story': 'Argumento',
+  'Novel': 'Romance original',
+  'Characters': 'Personagens',
+  'Producer': 'Produção',
+  'Executive Producer': 'Produção executiva',
+  'Co-Producer': 'Coprodução',
+  'Associate Producer': 'Produção associada',
+  'Director of Photography': 'Fotografia',
+  'Editor': 'Montagem',
+  'Original Music Composer': 'Trilha sonora',
+  'Music': 'Música',
+  'Casting': 'Elenco',
+  'Production Design': 'Direção de arte',
+  'Costume Design': 'Figurino',
+  'Sound': 'Som',
+  'Animation': 'Animação',
+  'Visual Effects': 'Efeitos visuais',
+  'Thanks': 'Agradecimentos',
+};
+
+/// A crew credit's jobs ("Director, Screenplay") in the app's language. TMDB
+/// names jobs in English only; Portuguese gets the usual names, any other
+/// language keeps TMDB's.
+String? crewJobLabel(String? jobs, String languageCode) {
+  if (jobs == null || languageCode != 'pt') return jobs;
+  return jobs
+      .split(', ')
+      .map((job) => _portugueseJobs[job] ?? job)
+      .toSet()
+      .join(', ');
 }

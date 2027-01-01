@@ -4290,9 +4290,8 @@ class _HeaderSection extends StatelessWidget {
             item: item,
             delay: Duration.zero,
             availableLabel: AppLocalizations.of(context).qualityAvailableIn,
-            searchingLabel: AppLocalizations.of(
-              context,
-            ).qualitySearchingVersions,
+            searchingLabel: AppLocalizations.of(context)
+                .qualitySearchingVersions,
             padding: const EdgeInsets.only(top: 8),
           ),
         IncompleteRecordingDetailLine(
@@ -4375,7 +4374,8 @@ class _HeaderSection extends StatelessWidget {
             subtitlesLabel: AppLocalizations.of(context).qualitySubtitles,
             fileLabel: AppLocalizations.of(context).qualityFile,
             otherVersions: item.mediaSources.length - 1,
-            otherVersionsLabel: AppLocalizations.of(context).qualityOtherVersions,
+            otherVersionsLabel: AppLocalizations.of(context)
+                .qualityOtherVersions,
           ),
           const SizedBox(height: 8),
         ],
@@ -4773,8 +4773,7 @@ class DetailMetadataRow extends StatelessWidget {
     final prefs = GetIt.instance<UserPreferences>();
 
     final showTech =
-        !hideTechnical &&
-        prefs.get(UserPreferences.detailShowTechnicalDetails);
+        !hideTechnical && prefs.get(UserPreferences.detailShowTechnicalDetails);
     final tech = showTech
         ? technicalDetailsFor(item, selectedMediaSource)
         : null;
@@ -17874,7 +17873,10 @@ class SeerrCrewCreditsRow extends StatelessWidget {
 
           return MediaCard(
             title: item.displayTitle,
-            subtitle: item.job ?? item.department,
+            subtitle: crewJobLabel(
+              item.job ?? item.department,
+              Localizations.localeOf(context).languageCode,
+            ),
             imageUrl: item.posterPath != null
                 ? 'https://image.tmdb.org/t/p/w342${item.posterPath}'
                 : null,
