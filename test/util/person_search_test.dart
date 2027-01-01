@@ -5,18 +5,24 @@ import 'package:moonfin/util/person_search.dart';
 SeerrDiscoverItem person(int id, String name) =>
     SeerrDiscoverItem(id: id, mediaType: 'person', name: name);
 
-SeerrDiscoverItem movie(int id, String title, {String? job, String? character,
-    String date = '2000-01-01', int votes = 0, String? poster = '/p.jpg'}) =>
-    SeerrDiscoverItem(
-      id: id,
-      mediaType: 'movie',
-      title: title,
-      releaseDate: date,
-      voteCount: votes,
-      posterPath: poster,
-      job: job,
-      character: character,
-    );
+SeerrDiscoverItem movie(
+  int id,
+  String title, {
+  String? job,
+  String? character,
+  String date = '2000-01-01',
+  int votes = 0,
+  String? poster = '/p.jpg',
+}) => SeerrDiscoverItem(
+  id: id,
+  mediaType: 'movie',
+  title: title,
+  releaseDate: date,
+  voteCount: votes,
+  posterPath: poster,
+  job: job,
+  character: character,
+);
 
 void main() {
   group('nameAnswersQuery', () {
@@ -48,7 +54,10 @@ void main() {
     test('one word names a person only when they lead', () {
       expect(namedPerson('nolan', [person(525, 'Christopher Nolan')])?.id, 525);
       expect(
-        namedPerson('anderson', [movie(1, 'Anderson'), person(2, 'Gillian Anderson')]),
+        namedPerson('anderson', [
+          movie(1, 'Anderson'),
+          person(2, 'Gillian Anderson'),
+        ]),
         isNull,
       );
     });
@@ -70,7 +79,12 @@ void main() {
           movie(14, 'No Poster', job: 'Director', poster: null),
         ],
         cast: [
-          movie(15, 'Fantastic Mr. Fox', character: 'Weasel (voice)', votes: 10),
+          movie(
+            15,
+            'Fantastic Mr. Fox',
+            character: 'Weasel (voice)',
+            votes: 10,
+          ),
           movie(16, 'A Doc', character: 'Self'),
         ],
       );

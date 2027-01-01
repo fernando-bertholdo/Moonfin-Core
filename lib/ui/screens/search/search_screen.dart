@@ -1605,7 +1605,9 @@ class _SearchScreenState extends State<SearchScreen>
       if (smartSeerr.isNotEmpty) 'smart_seerr',
     ];
     final personTitles = _view.personTitles;
+    final awardTitles = _vm.award?.titles ?? const <AggregatedItem>[];
     _allRowIds = [
+      if (awardTitles.isNotEmpty) 'award',
       if (personTitles.isNotEmpty) 'person',
       if (top.isNotEmpty) 'top',
       if (smartFirst) ...smartIds,
@@ -1616,6 +1618,7 @@ class _SearchScreenState extends State<SearchScreen>
       if (hasGames) 'games',
     ];
     int lengthOf(String id) => switch (id) {
+      'award' => awardTitles.length,
       'person' => personTitles.length,
       'top' => top.length,
       'smart' => smartItems.length,
@@ -1628,6 +1631,26 @@ class _SearchScreenState extends State<SearchScreen>
 
     Widget buildRow(int row, String id) {
       switch (id) {
+        case 'award':
+          const cardWidth = 108.0;
+          return LibraryRow(
+            key: _allRowKey(row),
+            title: _vm.award!.collection.name,
+            rowHeight: cardWidth / (2 / 3) + 56,
+            children: [
+              for (var c = 0; c < awardTitles.length; c++)
+                _resultItemCard(
+                  item: awardTitles[c],
+                  width: cardWidth,
+                  ar: 2 / 3,
+                  focusColor: focusColor,
+                  cardFocusExpansion: cardFocusExpansion,
+                  focusNode: _allCardNode(row, c),
+                  onNavKey: (node, event) =>
+                      _onAllCardKey(row, c, rowLens, event),
+                ),
+            ],
+          );
         case 'person':
           const cardWidth = 108.0;
           final person = _vm.person!;

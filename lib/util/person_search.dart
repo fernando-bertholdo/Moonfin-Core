@@ -30,10 +30,7 @@ bool nameAnswersQuery(String name, String query) {
 /// TMDB lists people by popularity, so the first match is the one meant. One
 /// word ("nolan", "anderson") names a person only when that person leads the
 /// whole answer: otherwise it reads as a title or a surname many people share.
-SeerrDiscoverItem? namedPerson(
-  String query,
-  List<SeerrDiscoverItem> results,
-) {
+SeerrDiscoverItem? namedPerson(String query, List<SeerrDiscoverItem> results) {
   final oneWord = searchWords(query).length == 1;
   for (var i = 0; i < results.length; i++) {
     final item = results[i];

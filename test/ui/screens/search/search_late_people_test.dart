@@ -137,6 +137,9 @@ class _FakeItemsApi extends Fake implements ItemsApi {
   // Made on the first search so it completes inside the test's fake clock.
   Completer<Map<String, dynamic>>? people;
 
+  // Extra items every search finds, such as a collection.
+  List<Map<String, dynamic>> extra = const [];
+
   @override
   Future<Map<String, dynamic>> getPersons({
     required String searchTerm,
@@ -146,12 +149,22 @@ class _FakeItemsApi extends Fake implements ItemsApi {
   }) => (people ??= Completer()).future;
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => Future.value(const {
-    'Items': [
-      {'Id': 'm1', 'Name': 'Movie One', 'Type': 'Movie'},
-      {'Id': 'f1', 'Name': 'Folder One', 'Type': 'Folder'},
-    ],
-  });
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.namedArguments[#parentId] == 'oscar1') {
+      return Future.value(const {
+        'Items': [
+          {'Id': 'w1', 'Name': 'Winner Film', 'Type': 'Movie'},
+        ],
+      });
+    }
+    return Future.value({
+      'Items': [
+        {'Id': 'm1', 'Name': 'Movie One', 'Type': 'Movie'},
+        {'Id': 'f1', 'Name': 'Folder One', 'Type': 'Folder'},
+        ...extra,
+      ],
+    });
+  }
 }
 
 void main() {
@@ -626,6 +639,35 @@ void main() {
       tester.getTopLeft(find.text('Asteroid City')).dx,
       lessThan(tester.getTopLeft(find.text('Rushmore')).dx),
     );
+
+    itemsApi.people!.complete({'Items': []});
+    await settle();
+  });
+
+  testWidgets('an award query opens the collection it names', (tester) async {
+    PlatformDetection.setInterfaceLayout(InterfaceLayout.tv);
+    itemsApi.extra = const [
+      {'Id': 'oscar2', 'Name': 'Oscar · Melhor Animação', 'Type': 'BoxSet'},
+      {'Id': 'oscar1', 'Name': 'Oscar · Melhor Filme', 'Type': 'BoxSet'},
+    ];
+    tester.view.physicalSize = const Size(1920, 1080);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const SearchScreen(initialQuery: 'oscar melhor'),
+      ),
+    );
+    Future<void> settle() => tester.pump(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      await settle();
+    }
+
+    double top(String text) => tester.getTopLeft(find.text(text).first).dy;
+    expect(find.text('Winner Film'), findsOneWidget);
+    expect(top('Winner Film'), lessThan(top('Movie One')));
 
     itemsApi.people!.complete({'Items': []});
     await settle();

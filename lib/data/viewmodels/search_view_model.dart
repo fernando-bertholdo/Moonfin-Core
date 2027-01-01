@@ -11,6 +11,7 @@ import '../../l10n/current_app_localizations.dart';
 import '../../preference/user_preferences.dart';
 import '../../util/accent_folding.dart';
 import '../../util/search_ranking.dart';
+import '../../util/award_search.dart';
 import '../../util/person_search.dart';
 import '../../util/seerr_search_fallback.dart';
 import '../models/aggregated_item.dart';
@@ -157,6 +158,12 @@ class SearchViewModel extends ChangeNotifier {
   PersonFilmography? _person;
   PersonFilmography? get person => _person;
 
+  /// The award collection the query names ("oscar melhor" -> Oscar · Melhor
+  /// Filme) and its titles. Null when the query asks for no award.
+  ({AggregatedItem collection, List<AggregatedItem> titles})? _award;
+  ({AggregatedItem collection, List<AggregatedItem> titles})? get award =>
+      _award;
+
   List<GameSearchResult> _gameResults = const [];
   List<GameSearchResult> get gameResults => _gameResults;
 
@@ -248,6 +255,7 @@ class SearchViewModel extends ChangeNotifier {
       _results = const [];
       _seerrResults = const [];
       _person = null;
+      _award = null;
       _gameResults = const [];
       _smartResults = SmartSearchResults.empty;
       _smartQuery = '';
@@ -340,6 +348,18 @@ class SearchViewModel extends ChangeNotifier {
       if (named?.id != _person?.id) _person = null;
       if (named != null && _person == null) {
         unawaited(_loadPerson(named, run, query));
+      }
+      final collections = [
+        for (final g in _results)
+          if (g.itemTypes.contains('BoxSet')) ...g.items,
+      ];
+      final awardIndex = awardCollectionIndex(query, [
+        for (final c in collections) c.name,
+      ]);
+      final awardPick = awardIndex == null ? null : collections[awardIndex];
+      if (awardPick?.id != _award?.collection.id) _award = null;
+      if (awardPick != null && _award == null) {
+        unawaited(_loadAward(awardPick, run, query));
       }
       _gameResults = games;
       if (smart != null || _smartQuery != query) {
@@ -527,6 +547,21 @@ class SearchViewModel extends ChangeNotifier {
       );
     } catch (_) {
       return const [];
+    }
+  }
+
+  Future<void> _loadAward(
+    AggregatedItem collection,
+    int run,
+    String query,
+  ) async {
+    try {
+      final titles = await _searchRepository.collectionItems(collection.id);
+      if (run != _searchRun || query != _query || titles.isEmpty) return;
+      _award = (collection: collection, titles: titles);
+      notifyListeners();
+    } catch (_) {
+      // The collection still shows in its own row.
     }
   }
 

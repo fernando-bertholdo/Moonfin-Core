@@ -172,6 +172,30 @@ class SearchRepository {
     ]);
   }
 
+  /// The titles in a collection, newest first.
+  Future<List<AggregatedItem>> collectionItems(
+    String collectionId, {
+    int limit = 40,
+  }) async {
+    final response = await _client.itemsApi.getItems(
+      parentId: collectionId,
+      includeItemTypes: const ['Movie', 'Series'],
+      sortBy: 'ProductionYear,SortName',
+      sortOrder: 'Descending',
+      limit: limit,
+      fields: _searchFields,
+    );
+    final items = response['Items'] as List? ?? [];
+    return items.map((item) {
+      final data = item as Map<String, dynamic>;
+      return AggregatedItem(
+        id: data['Id']?.toString() ?? '',
+        serverId: data['ServerId']?.toString() ?? '',
+        rawData: data,
+      );
+    }).toList();
+  }
+
   Future<List<AggregatedItem>> _search(
     String query, {
     List<String>? includeItemTypes,
