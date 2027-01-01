@@ -9,6 +9,7 @@ import 'package:moonfin_design/moonfin_design.dart';
 import '../../../data/repositories/seerr_repository.dart';
 import '../../../data/services/seerr/seerr_api_models.dart';
 import '../../../data/viewmodels/seerr_person_view_model.dart';
+import '../../../util/seerr_credits.dart';
 import '../../../preference/user_preferences.dart';
 import '../../navigation/destinations.dart';
 import '../../widgets/library_row.dart';
@@ -161,24 +162,52 @@ class _SeerrPersonScreenState extends State<SeerrPersonScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: const [
                       SizedBox(height: 8),
-                      SkeletonBox(width: 220, height: 26, borderRadius: BorderRadius.all(Radius.circular(4))),
+                      SkeletonBox(
+                        width: 220,
+                        height: 26,
+                        borderRadius: BorderRadius.all(Radius.circular(4)),
+                      ),
                       SizedBox(height: 8),
-                      SkeletonBox(width: 120, height: 16, borderRadius: BorderRadius.all(Radius.circular(4))),
+                      SkeletonBox(
+                        width: 120,
+                        height: 16,
+                        borderRadius: BorderRadius.all(Radius.circular(4)),
+                      ),
                       SizedBox(height: 10),
-                      SkeletonBox(width: 180, height: 14, borderRadius: BorderRadius.all(Radius.circular(4))),
+                      SkeletonBox(
+                        width: 180,
+                        height: 14,
+                        borderRadius: BorderRadius.all(Radius.circular(4)),
+                      ),
                     ],
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 24),
-            const SkeletonBox(width: double.infinity, height: 14, borderRadius: BorderRadius.all(Radius.circular(4))),
+            const SkeletonBox(
+              width: double.infinity,
+              height: 14,
+              borderRadius: BorderRadius.all(Radius.circular(4)),
+            ),
             const SizedBox(height: 8),
-            const SkeletonBox(width: double.infinity, height: 14, borderRadius: BorderRadius.all(Radius.circular(4))),
+            const SkeletonBox(
+              width: double.infinity,
+              height: 14,
+              borderRadius: BorderRadius.all(Radius.circular(4)),
+            ),
             const SizedBox(height: 8),
-            const SkeletonBox(width: 240, height: 14, borderRadius: BorderRadius.all(Radius.circular(4))),
+            const SkeletonBox(
+              width: 240,
+              height: 14,
+              borderRadius: BorderRadius.all(Radius.circular(4)),
+            ),
             const SizedBox(height: 32),
-            const SkeletonBox(width: 140, height: 20, borderRadius: BorderRadius.all(Radius.circular(4))),
+            const SkeletonBox(
+              width: 140,
+              height: 20,
+              borderRadius: BorderRadius.all(Radius.circular(4)),
+            ),
             const SizedBox(height: 16),
             const SkeletonHomeRow(
               cardWidth: 120,
@@ -454,7 +483,12 @@ class _SeerrPersonScreenState extends State<SeerrPersonScreen> {
           .map(
             (item) => MediaCard(
               title: item.displayTitle,
-              subtitle: isCast ? item.character : item.job ?? item.department,
+              subtitle: isCast
+                  ? item.character
+                  : crewJobLabel(
+                      item.job ?? item.department,
+                      Localizations.localeOf(context).languageCode,
+                    ),
               imageUrl: item.posterPath != null
                   ? seerrImageUrl(_tmdbPosterBase, item.posterPath!)
                   : null,
